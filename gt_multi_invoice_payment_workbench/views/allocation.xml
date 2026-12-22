@@ -32,9 +32,9 @@
                         <group string="Receipt">
                             <field name="company_id" readonly="id" groups="base.group_multi_company"/>
                             <field name="currency_id" invisible="1"/>
-                            <field name="partner_id" string="Customer" readonly="id or payment_id" options="{'no_create': True}" domain="[('parent_id','=',False)]"/>
+                            <field name="partner_id" string="Customer" readonly="id or payment_id" force_save="1" options="{'no_create': True}" domain="[('parent_id','=',False)]"/>
                             <field name="payment_id" string="Receipt" readonly="id or not partner_id" options="{'no_create': True}"
-                                   domain="[('commercial_partner_id','=',partner_id),('company_id','=',company_id),('currency_id','=',currency_id),('payment_type','=','inbound'),('partner_type','=','customer'),('state','in',['paid','reconciled']),('journal_id.type','=','bank'),('move_id.state','=','posted'),('is_reconciled','=',False)]"/>
+                                   domain="[('commercial_partner_id','=',partner_id),('company_id','=',company_id),('currency_id','=',currency_id),('payment_type','=','inbound'),('partner_type','=','customer'),('state','in',['paid','reconciled']),('journal_id.type','=','bank'),('payment_method_line_id.code','=','manual'),('outstanding_account_id','!=',False),('move_id.state','=','posted'),('is_reconciled','=',False)]"/>
                             <field name="payment_date"/>
                             <field name="journal_id"/>
                             <field name="payment_reference"/>

@@ -1,4 +1,6 @@
 from psycopg2 import IntegrityError
+
+from odoo import Command
 from odoo.exceptions import ValidationError
 from odoo.tools import mute_logger
 from odoo.tests import Form, tagged
@@ -88,3 +90,20 @@ class TestFoundation(WorkbenchCase):
         draft = form.save()
         self.money(draft.remaining_invoice_balance, 750)
         self.money(draft.unallocated_cash_amount, 750)
+
+    def test_installments_and_used_receipt(self):
+        terms = self.env['account.payment.term'].create({
+            'name': 'Two installments',
+            'line_ids': [Command.create(dict(value='percent', value_amount=50, nb_days=days))
+                         for days in (10, 30)],
+        })
+        invoice = self.invoice(invoice_payment_term_id=terms)
+        self.assertEqual(len(self.ar(invoice)), 2)
+        payment = self.init_payment(1500, post=True)
+        (self.ar(self.invoice()) + self.ar(payment.move_id)).reconcile()
+        draft = self.draft(payment)
+        self.money(draft.available_cash, 500)
+        line = self.add(draft, invoice, 500)
+        self.money(line.outstanding_before, 1000)
+        self.money(line.remaining_after, 500)
+        self.money(draft.unallocated_cash_amount, 0)

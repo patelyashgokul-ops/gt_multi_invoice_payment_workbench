@@ -100,6 +100,8 @@ class Allocation(models.Model):
                     or p.journal_id.type != 'bank' or p.payment_method_line_id.code != 'manual'
                     or p.state not in ('paid', 'reconciled') or p.move_id.state != 'posted'
                     or not p.outstanding_account_id or p.currency_id != cur
+                    or p.outstanding_account_id not in p.move_id.line_ids.account_id
+                    or cur.compare_amounts(p.amount, 0) <= 0
                     or len(credit) != 1 or credit.currency_id != cur
                     or credit.partner_id.commercial_partner_id != customer
                     or cur.compare_amounts(rec.available_cash, 0) <= 0):
@@ -131,6 +133,7 @@ class Allocation(models.Model):
             payment.check_access('read')
             if not payment.move_id:
                 raise ValidationError(_("Select a posted receipt with an outstanding account journal entry."))
+            vals.setdefault('partner_id', payment.commercial_partner_id.id)
             vals.update(state='draft', prepared_by=self.env.uid, prepared_at=fields.Datetime.now(),
                         executed_by=False, executed_at=False, execution_key=False, available_amount_snapshot=0)
         records = super().create(vals_list)
