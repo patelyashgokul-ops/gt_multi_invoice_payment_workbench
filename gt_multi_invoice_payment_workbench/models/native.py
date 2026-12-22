@@ -1,5 +1,6 @@
 """Read-only adapter for the Community receipt and invoice journal items."""
 
+from odoo.tools import SQL
 from odoo.exceptions import ValidationError
 
 
@@ -102,3 +103,17 @@ def invoices(rec, moves, source, skip=False):
                 raise ValidationError(rec.env._("%(invoice)s — %(reason)s", invoice=inv.display_name, reason=str(exc))) from exc
     return result
 
+
+
+def lock(records):
+    """Never wait while holding a partial lock set."""
+    if not records:
+        return
+    records.check_access('write')
+    records.flush_recordset()
+    rows = records.env.execute_query(SQL(
+        "SELECT id FROM %s WHERE id IN %s ORDER BY id FOR UPDATE SKIP LOCKED",
+        SQL.identifier(records._table), tuple(records.ids)))
+    if len(rows) != len(set(records.ids)):
+        raise ValidationError(records.env._("Allocation or accounting data is busy or missing. Reload and retry."))
+    records.invalidate_recordset()

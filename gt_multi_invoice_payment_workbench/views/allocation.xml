@@ -11,7 +11,7 @@
                 <field name="currency_id" column_invisible="True"/>
                 <field name="available_cash"/>
                 <field name="allocated_cash_total"/>
-                <field name="unallocated_cash_amount"/>
+                <field name="receipt_after"/>
                 <field name="prepared_by"/>
                 <field name="state" widget="badge"/>
             </list>
@@ -29,9 +29,12 @@
                     <button type="object" name="action_reset_allocation" string="Reset Allocation" invisible="not id or state not in ('draft','ready')" confirm="Clear all planned amounts?"/>
                     <button type="object" name="action_prepare_allocation" string="Prepare Allocation" invisible="not id or state != 'draft'" class="btn-primary"/>
                     <button type="object" name="action_return_to_draft" string="Return to Draft" invisible="not id or state != 'ready'"/>
-                    <button name="action_cancel" string="Cancel draft" type="object"
-                            confirm="Cancel this draft permanently?" invisible="not id or state != 'draft'"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,ready,cancelled"/>
+                    <button name="action_execute_allocation" type="object" string="Execute Allocation" class="btn-primary"
+                            groups="group_user" invisible="state != 'ready'"
+                            confirm="This action will reconcile the selected existing customer receipt against the approved invoices. Confirm the proposed cash, discount and remaining balances shown on the form."/>
+                    <button name="action_cancel" string="Cancel allocation" type="object"
+                            confirm="Cancel this allocation permanently?" invisible="not id or state not in ('draft','ready')"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,ready,executed,cancelled"/>
                 </header>
                 <sheet>
                     <group>
@@ -46,7 +49,19 @@
                             <field name="journal_id"/>
                             <field name="payment_reference"/>
                         </group>
-                        <group string="Planning totals">
+                        <group string="Actual execution amounts" invisible="state not in ('executed','reversed')">
+                            <field name="execution_key"/>
+                            <field name="executed_by"/>
+                            <field name="executed_at"/>
+                            <field name="available_amount_snapshot"/>
+                            <field name="actual_cash"/>
+                            <field name="actual_discount"/>
+                            <field name="actual_settlement"/>
+                            <field name="receipt_after"/>
+                            <field name="selected_after"/>
+                            <field name="available_cash" string="Current native receipt credit"/>
+                        </group>
+                        <group string="Planned amounts" invisible="state in ('executed','reversed')">
                             <field name="available_cash" string="Available Receipt"/>
                             <field name="selected_outstanding" string="Selected Outstanding"/>
                             <field name="allocated_cash_total" string="Proposed Cash"/>
@@ -62,7 +77,7 @@
                         </group>
                     </group>
                     <div role="status" class="alert alert-warning" invisible="not warning"><field name="warning"/></div>
-                    <p>Ready plans do not post or reconcile. Run Auto Allocate after changing priorities or selection. Reset to clear manual amounts.</p>
+                    <p invisible="state != 'draft'">Ready plans do not post or reconcile. Run Auto Allocate after changing priorities or selection. Reset to clear manual amounts.</p>
                     <field name="line_ids" readonly="state != 'draft' or not payment_id">
                         <list editable="bottom">
                             <field name="currency_id" column_invisible="True"/>
@@ -81,8 +96,9 @@
                             <field name="cash_allocation_amount" string="Cash" readonly="parent.allocation_method != 'manual' or not selected"/>
                             <field name="discount_amount" string="Discount"/>
                             <field name="settlement_amount" string="Settlement"/>
-                            <field name="remaining_after" string="Estimated Remaining Balance"/>
-                            <field name="status" widget="badge" decoration-danger="status in ('invalid','stale')"/>
+                            <field name="outstanding_after_execution" column_invisible="parent.state not in ('executed','reversed')"/>
+                            <field name="remaining_after" column_invisible="parent.state in ('executed','reversed')" string="Estimated Remaining Balance"/>
+                            <field name="status" column_invisible="parent.state in ('executed','reversed')" widget="badge" decoration-danger="status in ('invalid','stale')"/>
                         </list>
                     </field>
                     <field name="notes" placeholder="Preparation notes" readonly="state != 'draft'"/>

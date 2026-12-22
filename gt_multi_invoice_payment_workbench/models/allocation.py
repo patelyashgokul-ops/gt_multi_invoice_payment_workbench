@@ -104,6 +104,7 @@ class Allocation(models.Model):
             rec.unallocated_count = len(lines.filtered(lambda l: not l.settlement_amount))
 
     def _guard(self, states):
+        native.lock(self)
         self.check_access('write')
         for rec in self:
             if rec.state not in states or rec.company_id not in self.env.companies:
@@ -242,7 +243,8 @@ class Allocation(models.Model):
                 raise ValidationError(_("Select a posted receipt with an outstanding account journal entry."))
             vals.setdefault('partner_id', payment.commercial_partner_id.id)
             vals.update(state='draft', prepared_by=self.env.uid, prepared_at=fields.Datetime.now(),
-                        executed_by=False, executed_at=False, execution_key=False, available_amount_snapshot=0,
+                        evidence=False, actual_cash=0, actual_discount=0, actual_settlement=0,
+                        receipt_after=0, selected_after=0, executed_by=False, executed_at=False, execution_key=False, available_amount_snapshot=0,
                         plan=False, fingerprint=False, warning=False, reviewed_by=False, reviewed_at=False)
         records = super().create(vals_list)
         records._changed()
@@ -260,8 +262,11 @@ class Allocation(models.Model):
             self._changed()
         return result
 
+    def _record_execution(self, values):
+        return super().write(values)
+
     def action_cancel(self):
-        self._draft()
+        self._guard(('draft', 'ready'))
         return super().write({'state': 'cancelled'})
 
     @api.ondelete(at_uninstall=False)
@@ -318,6 +323,9 @@ class AllocationLine(models.Model):
                     line.status = 'open'
                 else:
                     line.status = 'partial' if line.remaining_after else 'full'
+
+    def _record_after(self, amount):
+        return super().write({'outstanding_after_execution': amount})
 
     def _set_amounts(self, cash, discount):
         return super().write(dict(cash_allocation_amount=cash, discount_amount=discount))
