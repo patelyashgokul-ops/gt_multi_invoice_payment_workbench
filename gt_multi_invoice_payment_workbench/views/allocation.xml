@@ -61,7 +61,7 @@
                             <field name="unallocated_count" string="Unallocated Invoices"/>
                         </group>
                     </group>
-                    <div class="alert alert-warning" invisible="not warning"><field name="warning"/></div>
+                    <div role="status" class="alert alert-warning" invisible="not warning"><field name="warning"/></div>
                     <p>Ready plans do not post or reconcile. Run Auto Allocate after changing priorities or selection. Reset to clear manual amounts.</p>
                     <field name="line_ids" readonly="state != 'draft' or not payment_id">
                         <list editable="bottom">

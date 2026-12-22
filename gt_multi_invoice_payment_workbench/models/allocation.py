@@ -1,3 +1,4 @@
+from collections import defaultdict
 from math import isfinite
 
 from odoo import _, api, fields, models
@@ -5,10 +6,8 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.fields import Domain
 
 
-from collections import defaultdict
-
 from . import native
-from .native import receivables
+
 from .planner import calculate, fingerprint
 
 
@@ -63,7 +62,8 @@ class Allocation(models.Model):
         user = self.env.user
         if not user.has_group('base.group_user') or not user.has_group('account.group_account_invoice'):
             return Domain.FALSE
-        moves = self.env['account.move']._access_domain('read')
+        items = self.env['account.move.line']._access_domain('read')
+        moves = self.env['account.move']._access_domain('read') & Domain('line_ids', 'not any!', ~items)
         payments = self.env['account.payment']._access_domain('read')
         return (super()._access_domain(operation)
                 & Domain('payment_id', 'any!', payments & Domain('move_id', 'any!', moves))
@@ -86,9 +86,11 @@ class Allocation(models.Model):
     def _totals(self):
         for rec in self:
             rnd = rec.currency_id.round if rec.currency_id else float
-            credit = receivables(rec.payment_id.move_id)
             lines = rec.line_ids.filtered('selected')
-            rec.available_cash = rnd(-sum(credit.mapped('amount_residual'))) if len(credit) == 1 else 0
+            try:
+                rec.available_cash = native.receipt(rec)['available'] if rec.payment_id else 0
+            except ValidationError:
+                rec.available_cash = 0
             rec.allocated_cash_total = rnd(sum(lines.mapped('cash_allocation_amount')))
             rec.eligible_discount_total = rnd(sum(lines.mapped('discount_amount')))
             rec.allocated_settlement_total = rnd(rec.allocated_cash_total + rec.eligible_discount_total)
@@ -156,12 +158,13 @@ class Allocation(models.Model):
         self.ensure_one()
         self._draft()
         source = native.receipt(self)
-        moves = self.env['account.move'].search([
+        accessible = self.env['account.move.line']._access_domain('read')
+        moves = self.env['account.move'].search(Domain('line_ids', 'not any!', ~accessible) & Domain([
             ('company_id', '=', source['company']), ('commercial_partner_id', '=', source['customer']),
             ('currency_id', '=', source['currency']), ('state', '=', 'posted'),
             ('move_type', '=', 'out_invoice'), ('amount_residual', '>', 0),
             ('id', 'not in', self.line_ids.invoice_id.ids),
-        ], order='invoice_date, id')
+        ]), order='invoice_date, id')
         rows = native.invoices(self, moves, source, skip=True)
         if rows:
             start = max(self.line_ids.mapped('priority_sequence'), default=0)

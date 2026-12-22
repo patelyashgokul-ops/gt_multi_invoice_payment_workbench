@@ -1,5 +1,5 @@
 """Read-only adapter for the Community receipt and invoice journal items."""
-from odoo import _
+
 from odoo.exceptions import ValidationError
 
 
@@ -26,14 +26,17 @@ def receipt(rec):
             or not p.outstanding_account_id or p.currency_id != cur or not p.date
             or move.journal_id != p.journal_id or len(move.line_ids) != 2
             or p.outstanding_account_id not in move.line_ids.account_id
+            or p.payment_method_line_id.journal_id != p.journal_id
+            or cur.compare_amounts(p.amount, 0) <= 0
             or len(credit) != 1 or (credit.currency_id and credit.currency_id != cur)
             or credit.partner_id.commercial_partner_id != customer or not credit.account_id.reconcile
+            or credit.account_id == p.outstanding_account_id
             or credit.reconciled or cur.compare_amounts(credit.amount_residual, 0) >= 0
             or cur.compare_amounts(credit.balance, -p.amount)
             or cur.compare_amounts(credit.amount_residual, credit.balance) < 0):
-        raise ValidationError(_("Select an unreversed posted manual bank receipt with open customer credit."))
+        raise ValidationError(rec.env._("Select an unreversed posted manual bank receipt with open customer credit."))
     return dict(company=rec.company_id.id, customer=customer.id, currency=cur.id, rounding=cur.rounding,
-                payment=p.id, payment_date=str(p.date), accounting_date=str(move.date),
+                payment=p.id, journal=p.journal_id.id, move=move.id, payment_date=str(p.date), accounting_date=str(move.date),
                 credit=credit.id, account=credit.account_id.id, available=cur.round(-credit.amount_residual))
 
 
@@ -45,14 +48,14 @@ def invoice_data(rec, inv, terms, source):
                                 or (t.currency_id and t.currency_id != cur)
                                 or t.partner_id.commercial_partner_id.id != source['customer']
                                 or cur.compare_amounts(t.amount_residual, 0) < 0 for t in terms)):
-        raise ValidationError(_("Check posted customer invoice, company, currency and receivable account."))
+        raise ValidationError(rec.env._("Check posted customer invoice, company, currency and receivable account."))
     items = sorted((dict(line=t.id, due=str(t.date_maturity or inv.invoice_date or t.date),
                          open=cur.round(t.amount_residual)) for t in terms
                     if not t.reconciled and cur.compare_amounts(t.amount_residual, 0) > 0),
                    key=lambda t: (t['due'], t['line']))
     balance = cur.round(sum(t['open'] for t in items))
     if not items or cur.compare_amounts(balance, inv.amount_residual):
-        raise ValidationError(_("Remove settled invoices or check inconsistent receivable installments."))
+        raise ValidationError(rec.env._("Remove settled invoices or check inconsistent receivable installments."))
     term = inv.invoice_payment_term_id
     row = dict(invoice=inv.id, date=str(inv.invoice_date or inv.date), terms=items, open=balance,
                offer=0., deadline=False, required=balance, payment_term=term.id)
@@ -61,12 +64,12 @@ def invoice_data(rec, inv, terms, source):
         if (term.early_discount or not rec.company_id.tax_exigibility
                 or not rec.company_id.tax_cash_basis_journal_id
                 or any(t.tax_exigibility == 'on_payment' and not t.cash_basis_transition_account_id for t in taxes)):
-            raise ValidationError(_("Check cash basis setup. Combined cash basis and discounts are unsupported."))
+            raise ValidationError(rec.env._("Check cash basis setup. Combined cash basis and discounts are unsupported."))
     if term.early_discount:
         if (len(terms) != 1 or term.early_pay_discount_computation != 'included'
                 or not rec.company_id.account_journal_early_pay_discount_loss_account_id
                 or inv.invoice_cash_rounding_id or any(t.amount_type != 'percent' for t in taxes)):
-            raise ValidationError(_("Use a single included discount term with standard percentage taxes and a loss account."))
+            raise ValidationError(rec.env._("Use a single included discount term with standard percentage taxes and a loss account."))
         row.update(deadline=str(terms.discount_date) if terms.discount_date else False,
                    percentage=term.discount_percentage, days=term.discount_days,
                    taxes=sorted(taxes.ids), loss=rec.company_id.account_journal_early_pay_discount_loss_account_id.id)
@@ -75,8 +78,15 @@ def invoice_data(rec, inv, terms, source):
                 and not cur.compare_amounts(balance, terms.balance)):
             required = cur.round(terms.discount_amount_currency)
             if cur.compare_amounts(required, 0) <= 0 or cur.compare_amounts(required, balance) >= 0:
-                raise ValidationError(_("Check the posted discounted payment amount."))
-            row.update(required=required, offer=cur.round(balance - required))
+                raise ValidationError(rec.env._("Check the posted discounted payment amount."))
+            offer = cur.round(balance - required)
+            parts = inv._get_invoice_counterpart_amls_for_early_payment_discount(
+                [dict(aml=terms, balance=-balance, amount_currency=-terms.amount_residual_currency)], offer)
+            if parts['exchange_lines'] or parts['term_lines']:
+                raise ValidationError(rec.env._("This discount requires unsupported accounting adjustments."))
+            row.update(required=required, offer=offer, adjustment=sorted(
+                [[kind, val['account_id'], cur.round(val['balance'])]
+                 for kind, values in parts.items() for val in values]))
     return row
 
 
@@ -89,6 +99,6 @@ def invoices(rec, moves, source, skip=False):
             result[inv.id] = invoice_data(rec, inv, terms, source)
         except ValidationError as exc:
             if not skip or (terms and len(terms.account_id) > 1):
-                raise ValidationError(_("%(invoice)s — %(reason)s", invoice=inv.display_name, reason=str(exc))) from exc
+                raise ValidationError(rec.env._("%(invoice)s — %(reason)s", invoice=inv.display_name, reason=str(exc))) from exc
     return result
 

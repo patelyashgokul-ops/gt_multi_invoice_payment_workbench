@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from odoo import _
+
 from odoo.exceptions import ValidationError
 
 
@@ -27,9 +27,9 @@ def calculate(currency, method, available, rows):
         after = rnd(term['open'] - amount - discount)
         remaining = rnd(remaining - amount)
         if cmp(remaining, 0) < 0:
-            raise ValidationError(_("Reduce cash allocations to the available receipt credit."))
+            raise ValidationError(currency.env._("Reduce cash allocations to the available receipt credit."))
         if cmp(after, 0) < 0 or cmp(amount, 0) < 0:
-            raise ValidationError(_("Invalid installment amount."))
+            raise ValidationError(currency.env._("Invalid installment amount."))
         item = result[row['invoice']]
         item['cash'] = rnd(item['cash'] + amount)
         item['discount'] = discount
@@ -41,7 +41,7 @@ def calculate(currency, method, available, rows):
         for row in rows:
             amount = row['manual']
             if cmp(amount, 0) < 0 or cmp(amount, row['open'] if row['selected'] else 0) > 0:
-                raise ValidationError(_("Check selection and cash for invoice #%s.", row['invoice']))
+                raise ValidationError(currency.env._("Check selection and cash for invoice #%s.", row['invoice']))
             for term in row['terms']:
                 cash = min(amount, term['open'])
                 discount = row['offer'] if not cmp(cash, row['required']) else 0.
