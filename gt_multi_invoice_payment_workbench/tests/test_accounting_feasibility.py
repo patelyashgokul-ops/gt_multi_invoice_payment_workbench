@@ -72,7 +72,7 @@ class TestAccounting(WorkbenchCase):
         self.scenario(2500, [1000, 1000])
 
     def tax(self, cash=False):
-        vals = dict(amount=10, amount_type='percent', price_include_override='tax_excluded')
+        vals = dict(name='Workbench 10%', amount=10, amount_type='percent', price_include_override='tax_excluded')
         if cash:
             self.env.company.tax_exigibility = True
             vals.update(tax_exigibility='on_payment',
@@ -135,8 +135,8 @@ class TestAccounting(WorkbenchCase):
         partial.unlink()
         self.money(inv.amount_residual, 1100)
         self.money(self.ar(pay.move_id).amount_residual, -900)
-        self.assertTrue(entry.reversal_move_ids)
-        self.balanced(entry.reversal_move_ids)
+        self.assertFalse(entry.exists())  # Unlocked journal permits native removal.
+        self.assertFalse(inv.tax_cash_basis_created_move_ids)
 
     def test_31_selective_unreconcile(self):
         pay, invoices = self.scenario(1500, [500] * 3, manual=True)
@@ -149,3 +149,4 @@ class TestAccounting(WorkbenchCase):
         self.money(invoices[1].amount_residual, 500)
         self.money(invoices[2].amount_residual, 500)
         self.balanced(pay.move_id, *invoices)
+

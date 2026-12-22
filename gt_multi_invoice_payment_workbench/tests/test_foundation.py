@@ -1,3 +1,6 @@
+from psycopg2 import IntegrityError
+from odoo.exceptions import ValidationError
+from odoo.tools import mute_logger
 from odoo.tests import tagged
 from .common import MODULE, WorkbenchCase
 
@@ -22,3 +25,53 @@ class TestFoundation(WorkbenchCase):
         self.money(line.remaining_after, 500)
         draft.action_cancel()
         self.assertEqual(draft.state, 'cancelled')
+
+    def test_07_duplicate(self):
+        draft, inv = self.draft(), self.invoice()
+        self.add(draft, inv)
+        with self.assertRaises(IntegrityError), mute_logger('odoo.sql_db'), self.cr.savepoint():
+            self.add(draft, inv)
+
+    def test_08_32_amounts(self):
+        draft = self.draft()
+        inv = self.invoice()
+        for amount in (-1, 1000.01):
+            with self.assertRaises(ValidationError), self.cr.savepoint():
+                self.add(draft, inv, amount)
+        line = self.add(draft, inv, 499.995)
+        self.money(line.cash_allocation_amount, 500)
+        other = self.invoice()
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            self.add(draft, other, 500.01)
+        self.add(draft, other, 500)
+        self.money(draft.unallocated_cash_amount, 0)
+
+    def test_09_currency(self):
+        foreign = self.setup_other_currency('EUR' if self.env.company.currency_id.name != 'EUR' else 'USD')
+        draft = self.draft()
+        inv = self.invoice(currency_id=foreign)
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            self.add(draft, inv)
+
+    def test_10_11_12_13_14_15_ineligible(self):
+        draft = self.draft()
+        cancelled = self.invoice(post=False)
+        cancelled.button_cancel()
+        settled = self.invoice()
+        (self.ar(settled) + self.ar(self.init_payment(1000, post=True).move_id)).reconcile()
+        wrong = self.invoice(post=False)
+        self.ar(wrong).account_id = self.partner_b.property_account_receivable_id
+        wrong.action_post()
+        self.assertNotEqual(self.ar(wrong).account_id, self.ar(settled).account_id)
+        cases = [self.invoice(post=False), cancelled, settled, self.invoice(move_type='in_invoice'),
+                 self.invoice(partner_id=self.partner_b), wrong]
+        for index, inv in enumerate(cases, 10):
+            with self.subTest(target=index), self.assertRaises(ValidationError), self.cr.savepoint():
+                self.add(draft, inv)
+
+    def test_16_unavailable(self):
+        spent = self.init_payment(1000, post=True)
+        (self.ar(self.invoice()) + self.ar(spent.move_id)).reconcile()
+        for pay in (spent, self.init_payment(1000), self.init_payment(-1000, post=True)):
+            with self.assertRaises(ValidationError), self.cr.savepoint():
+                self.draft(pay)
