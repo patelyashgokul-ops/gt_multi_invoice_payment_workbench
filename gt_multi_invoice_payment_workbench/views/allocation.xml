@@ -1,0 +1,89 @@
+<odoo>
+    <record id="allocation_list" model="ir.ui.view">
+        <field name="name">gt.payment.allocation.list</field>
+        <field name="model">gt.payment.allocation</field>
+        <field name="arch" type="xml">
+            <list delete="0" duplicate="0">
+                <field name="payment_id"/>
+                <field name="payment_date"/>
+                <field name="partner_id"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="currency_id" column_invisible="True"/>
+                <field name="available_cash"/>
+                <field name="allocated_cash_total"/>
+                <field name="unallocated_cash_amount"/>
+                <field name="prepared_by"/>
+                <field name="state" widget="badge"/>
+            </list>
+        </field>
+    </record>
+    <record id="allocation_form" model="ir.ui.view">
+        <field name="name">gt.payment.allocation.form</field>
+        <field name="model">gt.payment.allocation</field>
+        <field name="arch" type="xml">
+            <form delete="0" duplicate="0">
+                <header>
+                    <button name="action_cancel" string="Cancel draft" type="object"
+                            confirm="Cancel this draft permanently?" invisible="not id or state != 'draft'"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,cancelled"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group string="Receipt">
+                            <field name="company_id" readonly="id" groups="base.group_multi_company"/>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="partner_id" string="Customer" readonly="id or payment_id" options="{'no_create': True}" domain="[('parent_id','=',False)]"/>
+                            <field name="payment_id" string="Receipt" readonly="id or not partner_id" options="{'no_create': True}"
+                                   domain="[('commercial_partner_id','=',partner_id),('company_id','=',company_id),('currency_id','=',currency_id),('payment_type','=','inbound'),('partner_type','=','customer'),('state','in',['paid','in_process']),('journal_id.type','=','bank'),('move_id.state','=','posted'),('is_reconciled','=',False)]"/>
+                            <field name="payment_date"/>
+                            <field name="journal_id"/>
+                            <field name="payment_reference"/>
+                        </group>
+                        <group string="Live balances">
+                            <field name="available_cash"/>
+                            <field name="allocated_cash_total"/>
+                            <field name="unallocated_cash_amount"/>
+                            <field name="remaining_invoice_balance"/>
+                        </group>
+                    </group>
+                    <p>Enter cash amounts manually. Saving a draft does not reconcile invoices. Customer and receipt are fixed after saving.</p>
+                    <field name="line_ids" readonly="state != 'draft' or not payment_id">
+                        <list editable="bottom">
+                            <field name="currency_id" column_invisible="True"/>
+                            <field name="invoice_id" options="{'no_create': True}"
+                                domain="[('company_id','=',parent.company_id),('commercial_partner_id','=',parent.partner_id),('currency_id','=',parent.currency_id),('move_type','=','out_invoice'),('state','=','posted'),('amount_residual','&gt;',0)]"/>
+                            <field name="invoice_date"/>
+                            <field name="due_date"/>
+                            <field name="outstanding_before"/>
+                            <field name="cash_allocation_amount"/>
+                            <field name="remaining_after"/>
+                        </list>
+                    </field>
+                    <field name="notes" placeholder="Preparation notes" readonly="state != 'draft'"/>
+                </sheet>
+            </form>
+        </field>
+    </record>
+    <record id="allocation_search" model="ir.ui.view">
+        <field name="name">gt.payment.allocation.search</field>
+        <field name="model">gt.payment.allocation</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="partner_id"/>
+                <field name="payment_id"/>
+                <filter name="drafts" string="Drafts" domain="[('state','=','draft')]"/>
+                <separator/>
+                <filter name="mine" string="My allocations" domain="[('prepared_by','=',uid)]"/>
+            </search>
+        </field>
+    </record>
+    <record id="allocation_action" model="ir.actions.act_window">
+        <field name="name">Payment Workbench</field>
+        <field name="res_model">gt.payment.allocation</field>
+        <field name="view_mode">list,form</field>
+        <field name="search_view_id" ref="allocation_search"/>
+        <field name="help" type="html"><p>Choose an existing bank receipt and prepare a draft against open customer invoices.</p></field>
+    </record>
+    <menuitem id="allocation_menu" name="Payment Workbench" parent="account.menu_finance_receivables"
+              action="allocation_action" groups="group_user" sequence="65"/>
+</odoo>
