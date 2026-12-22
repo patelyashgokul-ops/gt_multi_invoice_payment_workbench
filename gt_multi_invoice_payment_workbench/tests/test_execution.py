@@ -338,7 +338,7 @@ class TestExecution(WorkbenchCase):
         self.env['ir.access'].with_user(self.env.ref('base.user_admin')).create({
             'name': 'Invoice view only',
             'model_id': self.env.ref('account.model_account_move').id,
-            'operation': 'w', 'domain': repr([('id', '!=', inv.id)])})
+            'operation': 'u', 'domain': repr([('id', '!=', inv.id)])})
         self.assertTrue(d.has_access('read'))
         self.assertFalse(d.can_execute)
         with self.assertRaises(AccessError):
@@ -375,4 +375,5 @@ class TestExecution(WorkbenchCase):
         with self.assertRaises(ValidationError):
             d.action_execute_allocation()
         self.assertFalse(d.evidence)
+
 
