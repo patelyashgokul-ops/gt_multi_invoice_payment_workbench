@@ -261,6 +261,8 @@ class TestPlanning(WorkbenchCase):
         self.money(d.unallocated_cash_amount, 0)
         self.assertEqual(d.line_ids.mapped('cash_allocation_amount'), [1000]*(n-1)+[500])
 
+        return d
+
     def test_36_60_65_primary(self):
         self.benchmark(10)
 
@@ -269,4 +271,5 @@ class TestPlanning(WorkbenchCase):
 
     def test_67_five_hundred(self):
         self.benchmark(500)
+
 
