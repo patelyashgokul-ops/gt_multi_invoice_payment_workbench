@@ -150,3 +150,6 @@ class TestAccounting(WorkbenchCase):
         self.money(invoices[2].amount_residual, 500)
         self.balanced(pay.move_id, *invoices)
 
+
+    def test_commercial_example(self):
+        self.scenario(9500, [1000] * 9 + [500])

@@ -81,3 +81,19 @@ class TestSecurity(WorkbenchCase):
             draft.unlink()
         with self.assertRaises(AccessError):
             draft.action_cancel()
+
+    def test_native_invoice_restriction(self):
+        draft = self.draft()
+        invoice = self.invoice()
+        line = self.add(draft, invoice, 100)
+        admin = self.env.ref('base.user_admin')
+        self.env['ir.access'].with_user(admin).create({
+            'name': 'Temporary invoice restriction',
+            'model_id': self.env.ref('account.model_account_move').id,
+            'operation': 'r',
+            'domain': repr([('id', '!=', invoice.id)]),
+        })
+        for record in (invoice.with_user(self.actor), draft, line):
+            self.assertFalse(record.search_count([('id', '=', record.id)]))
+            with self.assertRaises(AccessError):
+                record.read()
