@@ -5,11 +5,11 @@ from odoo.exceptions import AccessError, ValidationError
 from odoo.fields import Domain
 
 
-def receivables(move):
-    move.check_access('read')
-    lines = move.line_ids
-    lines.check_access('read')
-    return lines.filtered(lambda line: line.account_type == 'asset_receivable')
+from collections import defaultdict
+
+from . import native
+from .native import receivables
+from .planner import calculate, fingerprint
 
 
 def check_inputs(self, vals, allowed):
@@ -69,60 +69,164 @@ class Allocation(models.Model):
                 & Domain('payment_id', 'any!', payments & Domain('move_id', 'any!', moves))
                 & Domain('line_ids', 'not any!', ~Domain('invoice_id', 'any!', moves)))
 
+    plan = fields.Json(readonly=True, copy=False)
+    fingerprint = fields.Char(readonly=True, copy=False)
+    reviewed_by = fields.Many2one('res.users', readonly=True, copy=False)
+    reviewed_at = fields.Datetime(readonly=True, copy=False)
+    warning = fields.Char(readonly=True, copy=False)
+    selected_outstanding = fields.Monetary(compute='_totals')
+    all_remaining = fields.Monetary(compute='_totals')
+    selected_count = fields.Integer(compute='_totals')
+    full_count = fields.Integer(compute='_totals')
+    partial_count = fields.Integer(compute='_totals')
+    unallocated_count = fields.Integer(compute='_totals')
+
     @api.depends('payment_id.move_id.line_ids.amount_residual', 'line_ids.cash_allocation_amount',
-                 'line_ids.remaining_after', 'currency_id')
+                 'line_ids.selected', 'line_ids.outstanding_before', 'line_ids.discount_amount', 'currency_id')
     def _totals(self):
         for rec in self:
-            rounding = rec.currency_id.round if rec.currency_id else float
+            rnd = rec.currency_id.round if rec.currency_id else float
             credit = receivables(rec.payment_id.move_id)
-            rec.available_cash = rounding(-sum(credit.mapped('amount_residual')))
-            rec.allocated_cash_total = rounding(sum(rec.line_ids.mapped('cash_allocation_amount')))
-            rec.eligible_discount_total = 0
-            rec.allocated_settlement_total = rec.allocated_cash_total
-            rec.unallocated_cash_amount = rounding(rec.available_cash - rec.allocated_cash_total)
-            rec.remaining_invoice_balance = rounding(sum(rec.line_ids.mapped('remaining_after')))
+            lines = rec.line_ids.filtered('selected')
+            rec.available_cash = rnd(-sum(credit.mapped('amount_residual'))) if len(credit) == 1 else 0
+            rec.allocated_cash_total = rnd(sum(lines.mapped('cash_allocation_amount')))
+            rec.eligible_discount_total = rnd(sum(lines.mapped('discount_amount')))
+            rec.allocated_settlement_total = rnd(rec.allocated_cash_total + rec.eligible_discount_total)
+            rec.unallocated_cash_amount = rnd(rec.available_cash - rec.allocated_cash_total)
+            rec.selected_outstanding = rnd(sum(lines.mapped('outstanding_before')))
+            rec.remaining_invoice_balance = rnd(rec.selected_outstanding - rec.allocated_settlement_total)
+            rec.all_remaining = rnd(sum(rec.line_ids.mapped('outstanding_before')) - rec.allocated_settlement_total)
+            rec.selected_count = len(lines)
+            rec.full_count = len(lines.filtered(lambda l: l.settlement_amount and not l.remaining_after))
+            rec.partial_count = len(lines.filtered(lambda l: l.settlement_amount and l.remaining_after > 0))
+            rec.unallocated_count = len(lines.filtered(lambda l: not l.settlement_amount))
+
+    def _guard(self, states):
+        self.check_access('write')
+        for rec in self:
+            if rec.state not in states or rec.company_id not in self.env.companies:
+                raise AccessError(_("Select an accessible allocation in the correct state."))
+        self.payment_id.check_access('read')
+        self.line_ids.invoice_id.check_access('read')
 
     def _draft(self):
-        self.check_access('write')
-        if any(r.state != 'draft' or r.company_id not in self.env.companies for r in self):
-            raise AccessError(_("Select an accessible draft allocation."))
+        self._guard(('draft',))
 
-    def _validate_draft(self):
+    def _calculate(self):
+        self.ensure_one()
+        source = native.receipt(self)
+        rows = native.invoices(self, self.line_ids.invoice_id, source)
+        for line in self.line_ids:
+            row = rows[line.invoice_id.id]
+            row.update(selected=line.selected, priority=line.priority_sequence)
+            if self.allocation_method == 'manual':
+                row['manual'] = self.currency_id.round(line.cash_allocation_amount)
+        data = calculate(self.currency_id, self.allocation_method, source['available'],
+                         [rows[k] for k in sorted(rows)])
+        return dict(data, source=source, allocation=self.id)
+
+    def _save_plan(self, data):
+        by_id = {row['invoice']: row for row in data['rows']}
+        groups = defaultdict(list)
+        for line in self.line_ids:
+            row = by_id[line.invoice_id.id]
+            if (line.cash_allocation_amount, line.discount_amount) != (row['cash'], row['discount']):
+                groups[row['cash'], row['discount']].append(line.id)
+        for (cash, discount), ids in groups.items():
+            self.line_ids.browse(ids)._set_amounts(cash, discount)
+        return super().write(dict(plan=data, fingerprint=fingerprint(data), warning=False,
+                                  available_amount_snapshot=data['available']))
+
+    def _changed(self):
         self._draft()
         for rec in self:
-            p = rec.payment_id
-            p.check_access('read')
-            cur = rec.currency_id
-            customer = rec.partner_id.commercial_partner_id
-            credit = receivables(p.move_id)
-            if (p.company_id != rec.company_id or p.partner_id.commercial_partner_id != customer
-                    or p.payment_type != 'inbound' or p.partner_type != 'customer'
-                    or p.journal_id.type != 'bank' or p.payment_method_line_id.code != 'manual'
-                    or p.state not in ('paid', 'reconciled') or p.move_id.state != 'posted'
-                    or not p.outstanding_account_id or p.currency_id != cur
-                    or p.outstanding_account_id not in p.move_id.line_ids.account_id
-                    or cur.compare_amounts(p.amount, 0) <= 0
-                    or len(credit) != 1 or credit.currency_id != cur
-                    or credit.partner_id.commercial_partner_id != customer
-                    or cur.compare_amounts(rec.available_cash, 0) <= 0):
-                raise ValidationError(_("Choose a posted manual bank receipt with open credit for this customer in company currency."))
-            for line in rec.line_ids:
-                inv = line.invoice_id
-                terms = receivables(inv)
-                if (inv.company_id != rec.company_id or inv.commercial_partner_id != customer
-                        or inv.move_type != 'out_invoice' or inv.state != 'posted'
-                        or inv.currency_id != cur or cur.compare_amounts(inv.amount_residual, 0) <= 0
-                        or not terms or any(t.account_id != credit.account_id or t.currency_id != cur
-                                           or t.partner_id.commercial_partner_id != customer
-                                           or cur.compare_amounts(t.amount_residual, 0) < 0 for t in terms)):
-                    raise ValidationError(_("Choose an open posted customer invoice with matching company, customer, currency and receivable account."))
-                cash = line.cash_allocation_amount
-                if (not isfinite(cash) or cur.compare_amounts(cash, 0) < 0
-                        or cur.compare_amounts(cash, inv.amount_residual) > 0
-                        or (not line.selected and not cur.is_zero(cash))):
-                    raise ValidationError(_("Enter a non-negative amount within the invoice balance. Clear cash before deselecting."))
-            if cur.compare_amounts(rec.unallocated_cash_amount, 0) < 0:
-                raise ValidationError(_("Reduce allocations to the available receipt credit."))
+            data = rec._calculate()
+            if rec.allocation_method == 'manual':
+                rec._save_plan(data)
+            else:
+                rec._clear_plan()
+
+    def _clear_plan(self):
+        if self.line_ids:
+            self.line_ids._set_amounts(0., 0.)
+        return super().write(dict(plan=False, fingerprint=False, available_amount_snapshot=0,
+                                  state='draft', warning=False, reviewed_by=False, reviewed_at=False))
+
+    def action_load_outstanding(self):
+        self.ensure_one()
+        self._draft()
+        source = native.receipt(self)
+        moves = self.env['account.move'].search([
+            ('company_id', '=', source['company']), ('commercial_partner_id', '=', source['customer']),
+            ('currency_id', '=', source['currency']), ('state', '=', 'posted'),
+            ('move_type', '=', 'out_invoice'), ('amount_residual', '>', 0),
+            ('id', 'not in', self.line_ids.invoice_id.ids),
+        ], order='invoice_date, id')
+        rows = native.invoices(self, moves, source, skip=True)
+        if rows:
+            start = max(self.line_ids.mapped('priority_sequence'), default=0)
+            self.env['gt.payment.allocation.line'].create([
+                dict(allocation_id=self.id, invoice_id=inv, priority_sequence=start + i * 10,
+                     selected=True, cash_allocation_amount=0) for i, inv in enumerate(rows, 1)])
+        return True
+
+    def action_auto_allocate(self):
+        self.ensure_one()
+        self._draft()
+        if self.allocation_method == 'manual':
+            raise ValidationError(_("Choose an automatic allocation method first."))
+        data = self._calculate()
+        if not data['steps']:
+            raise ValidationError(_("Select at least one outstanding invoice."))
+        return self._save_plan(data)
+
+    def action_reset_allocation(self):
+        self.ensure_one()
+        self._guard(('draft', 'ready'))
+        return self._clear_plan()
+
+    def action_return_to_draft(self):
+        self.ensure_one()
+        self._guard(('ready',))
+        return super().write(dict(state='draft', reviewed_by=False, reviewed_at=False, fingerprint=False))
+
+    def action_refresh_outstanding(self):
+        self.ensure_one()
+        self._guard(('draft', 'ready'))
+        try:
+            data = self._calculate()
+            if self.plan == data:
+                return self._save_plan(data)
+            message = _("Balances or terms changed. Review cash and refresh again or run Auto Allocate.")
+            if self.state == 'draft' and self.allocation_method == 'manual' and not self.fingerprint:
+                return self._save_plan(data)
+        except ValidationError as exc:
+            message = str(exc)
+        return super().write(dict(state='draft', warning=message, fingerprint=False,
+                                  reviewed_by=False, reviewed_at=False))
+
+    def _validated_plan(self):
+        self.ensure_one()
+        self._guard(('draft', 'ready'))
+        data = self._calculate()
+        if (not data['steps'] or data != self.plan or fingerprint(data) != self.fingerprint
+                or self.currency_id.compare_amounts(data['remaining'], self.unallocated_cash_amount)):
+            raise ValidationError(_("Missing or stale plan. Refresh manual amounts or run Auto Allocate."))
+        rows = {r['invoice']: r for r in data['rows']}
+        for line in self.line_ids:
+            row = rows[line.invoice_id.id]
+            if (line.cash_allocation_amount, line.discount_amount) != (row['cash'], row['discount']):
+                raise ValidationError(_("Recalculate inconsistent cash or discounts."))
+        return dict(data, fingerprint=self.fingerprint)
+
+    def action_prepare_allocation(self):
+        self._draft()
+        self._validated_plan()
+        return super().write(dict(state='ready', reviewed_by=self.env.uid, reviewed_at=fields.Datetime.now()))
+
+    def _execution_plan(self):
+        self._guard(('ready',))
+        return self._validated_plan()
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -135,16 +239,22 @@ class Allocation(models.Model):
                 raise ValidationError(_("Select a posted receipt with an outstanding account journal entry."))
             vals.setdefault('partner_id', payment.commercial_partner_id.id)
             vals.update(state='draft', prepared_by=self.env.uid, prepared_at=fields.Datetime.now(),
-                        executed_by=False, executed_at=False, execution_key=False, available_amount_snapshot=0)
+                        executed_by=False, executed_at=False, execution_key=False, available_amount_snapshot=0,
+                        plan=False, fingerprint=False, warning=False, reviewed_by=False, reviewed_at=False)
         records = super().create(vals_list)
-        records._validate_draft()
+        records._changed()
         return records
 
     def write(self, vals):
         self._draft()
         check_inputs(self, vals, {'notes', 'allocation_method', 'line_ids'})
+        if 'allocation_method' in vals and any(
+                r.allocation_method == 'manual' and vals['allocation_method'] != 'manual'
+                and r.allocated_cash_total for r in self):
+            raise ValidationError(_("Reset manual amounts before changing method."))
         result = super().write(vals)
-        self._validate_draft()
+        if 'allocation_method' in vals:
+            self._changed()
         return result
 
     def action_cancel(self):
@@ -168,7 +278,56 @@ class AllocationLine(models.Model):
     currency_id = fields.Many2one(related='allocation_id.currency_id', compute_sudo=False)
     invoice_id = fields.Many2one('account.move', required=True, index=True, check_company=True, ondelete='restrict')
     invoice_date = fields.Date(related='invoice_id.invoice_date', compute_sudo=False)
-    due_date = fields.Date(related='invoice_id.invoice_date_due', compute_sudo=False)
+    due_date = fields.Date(compute='_preview')
+    deadline = fields.Date(compute='_preview')
+    opportunity = fields.Monetary(compute='_preview')
+    required_cash = fields.Monetary(compute='_preview')
+    original_total = fields.Monetary(related='invoice_id.amount_total', compute_sudo=False)
+    customer_id = fields.Many2one(related='invoice_id.commercial_partner_id', compute_sudo=False)
+    status = fields.Selection([('excluded', 'Not Selected'), ('open', 'Unallocated'),
+                               ('partial', 'Partially Planned'), ('full', 'Fully Planned'),
+                               ('invalid', 'Invalid'), ('stale', 'Stale')], compute='_preview')
+
+    @api.depends('invoice_id', 'invoice_id.line_ids.amount_residual', 'allocation_id.warning',
+                 'allocation_id.plan', 'selected', 'remaining_after', 'settlement_amount')
+    def _preview(self):
+        for parent, lines in self.grouped('allocation_id').items():
+            try:
+                source = native.receipt(parent)
+                rows = native.invoices(parent, lines.invoice_id, source, skip=True)
+            except ValidationError:
+                rows = {}
+            previous = {r['invoice']: r for r in (parent.plan or {}).get('rows', [])}
+            for line in lines:
+                row = rows.get(line.invoice_id.id)
+                line.due_date = row and row['terms'][0]['due'] or False
+                line.deadline = row and row['deadline'] or False
+                line.opportunity = row and row['offer'] or 0
+                line.required_cash = row and row['required'] or 0
+                old = previous.get(line.invoice_id.id)
+                if not row or line.remaining_after < 0:
+                    line.status = 'invalid'
+                elif parent.warning or (old and any(old.get(k) != v for k, v in row.items())):
+                    line.status = 'stale'
+                elif not line.selected:
+                    line.status = 'excluded'
+                elif not line.settlement_amount:
+                    line.status = 'open'
+                else:
+                    line.status = 'partial' if line.remaining_after else 'full'
+
+    def _set_amounts(self, cash, discount):
+        return super().write(dict(cash_allocation_amount=cash, discount_amount=discount))
+
+    def _cash_input(self, parent, vals):
+        amount = vals.get('cash_allocation_amount', 0)
+        if not isinstance(amount, (int, float)) or not isfinite(amount) or amount < 0:
+            raise ValidationError(_("Enter a finite non-negative cash amount."))
+        if amount and parent.allocation_method != 'manual':
+            raise ValidationError(_("Only manual mode accepts cash input."))
+        if 'cash_allocation_amount' in vals:
+            vals['cash_allocation_amount'] = parent.currency_id.round(amount)
+
     priority_sequence = fields.Integer(default=10)
     selected = fields.Boolean(default=True)
     outstanding_before = fields.Monetary(related='invoice_id.amount_residual', compute_sudo=False)
@@ -199,26 +358,34 @@ class AllocationLine(models.Model):
     @api.model_create_multi
     def create(self, vals_list):
         self.check_access('create')
+        parents = self.env['gt.payment.allocation'].browse(list({v.get('allocation_id') for v in vals_list if v.get('allocation_id')}))
+        parents._draft()
+        self.env['account.move'].browse([v['invoice_id'] for v in vals_list if v.get('invoice_id')]).check_access('read')
         for vals in vals_list:
             check_inputs(self, vals, self._editable | {'allocation_id'})
             if not vals.get('allocation_id'):
                 raise ValidationError(_("Choose a draft allocation."))
-            self.env['account.move'].browse(vals.get('invoice_id')).check_access('read')
-            self.env['gt.payment.allocation'].browse(vals['allocation_id'])._draft()
+            vals.setdefault('cash_allocation_amount', 0.)
+            self._cash_input(parents.browse(vals['allocation_id']), vals)
             vals.update(discount_amount=0, outstanding_after_execution=0)
         records = super().create(vals_list)
-        records.allocation_id._validate_draft()
+        records.allocation_id._changed()
         return records
 
     def write(self, vals):
         check_inputs(self, vals, self._editable)
         self.check_access('write')
         self.allocation_id._draft()
+        if 'cash_allocation_amount' in vals:
+            self._cash_input(self.allocation_id.ensure_one(), vals)
         result = super().write(vals)
-        self.allocation_id._validate_draft()
+        self.allocation_id._changed()
         return result
 
     def unlink(self):
         self.check_access('unlink')
-        self.allocation_id._draft()
-        return super().unlink()
+        parents = self.allocation_id
+        parents._draft()
+        result = super().unlink()
+        parents._changed()
+        return result

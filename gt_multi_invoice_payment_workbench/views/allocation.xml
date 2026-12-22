@@ -23,9 +23,15 @@
         <field name="arch" type="xml">
             <form delete="0" duplicate="0">
                 <header>
+                    <button type="object" name="action_load_outstanding" string="Load Outstanding Invoices" invisible="not id or state != 'draft'"/>
+                    <button type="object" name="action_auto_allocate" string="Auto Allocate" invisible="not id or state != 'draft' or allocation_method == 'manual'"/>
+                    <button type="object" name="action_refresh_outstanding" string="Refresh Outstanding" invisible="not id or state not in ('draft','ready')"/>
+                    <button type="object" name="action_reset_allocation" string="Reset Allocation" invisible="not id or state not in ('draft','ready')" confirm="Clear all planned amounts?"/>
+                    <button type="object" name="action_prepare_allocation" string="Prepare Allocation" invisible="not id or state != 'draft'" class="btn-primary"/>
+                    <button type="object" name="action_return_to_draft" string="Return to Draft" invisible="not id or state != 'ready'"/>
                     <button name="action_cancel" string="Cancel draft" type="object"
                             confirm="Cancel this draft permanently?" invisible="not id or state != 'draft'"/>
-                    <field name="state" widget="statusbar" statusbar_visible="draft,cancelled"/>
+                    <field name="state" widget="statusbar" statusbar_visible="draft,ready,cancelled"/>
                 </header>
                 <sheet>
                     <group>
@@ -35,28 +41,48 @@
                             <field name="partner_id" string="Customer" readonly="id or payment_id" force_save="1" options="{'no_create': True}" domain="[('parent_id','=',False)]"/>
                             <field name="payment_id" string="Receipt" readonly="id or not partner_id" options="{'no_create': True}"
                                    domain="[('commercial_partner_id','=',partner_id),('company_id','=',company_id),('currency_id','=',currency_id),('payment_type','=','inbound'),('partner_type','=','customer'),('state','in',['paid','reconciled']),('journal_id.type','=','bank'),('payment_method_line_id.code','=','manual'),('outstanding_account_id','!=',False),('move_id.state','=','posted'),('is_reconciled','=',False)]"/>
+                            <field name="allocation_method" readonly="state != 'draft'"/>
                             <field name="payment_date"/>
                             <field name="journal_id"/>
                             <field name="payment_reference"/>
                         </group>
-                        <group string="Live balances">
-                            <field name="available_cash"/>
-                            <field name="allocated_cash_total"/>
-                            <field name="unallocated_cash_amount"/>
-                            <field name="remaining_invoice_balance"/>
+                        <group string="Planning totals">
+                            <field name="available_cash" string="Available Receipt"/>
+                            <field name="selected_outstanding" string="Selected Outstanding"/>
+                            <field name="allocated_cash_total" string="Proposed Cash"/>
+                            <field name="eligible_discount_total" string="Proposed Discount"/>
+                            <field name="allocated_settlement_total" string="Proposed Settlement"/>
+                            <field name="unallocated_cash_amount" string="Unallocated Receipt"/>
+                            <field name="remaining_invoice_balance" string="Selected Remaining"/>
+                            <field name="all_remaining" string="All Loaded Remaining"/>
+                            <field name="selected_count" string="Selected"/>
+                            <field name="full_count" string="Fully Planned"/>
+                            <field name="partial_count" string="Partially Planned"/>
+                            <field name="unallocated_count" string="Unallocated Invoices"/>
                         </group>
                     </group>
-                    <p>Enter cash amounts manually. Saving a draft does not reconcile invoices. Customer and receipt are fixed after saving.</p>
+                    <div class="alert alert-warning" invisible="not warning"><field name="warning"/></div>
+                    <p>Ready plans do not post or reconcile. Run Auto Allocate after changing priorities or selection. Reset to clear manual amounts.</p>
                     <field name="line_ids" readonly="state != 'draft' or not payment_id">
                         <list editable="bottom">
                             <field name="currency_id" column_invisible="True"/>
+                            <field name="selected"/>
+                            <field name="priority_sequence" string="Priority"/>
                             <field name="invoice_id" options="{'no_create': True}"
                                 domain="[('company_id','=',parent.company_id),('commercial_partner_id','=',parent.partner_id),('currency_id','=',parent.currency_id),('move_type','=','out_invoice'),('state','=','posted'),('amount_residual','&gt;',0)]"/>
                             <field name="invoice_date"/>
                             <field name="due_date"/>
-                            <field name="outstanding_before"/>
-                            <field name="cash_allocation_amount"/>
-                            <field name="remaining_after"/>
+                            <field name="customer_id" optional="hide"/>
+                            <field name="original_total" optional="hide"/>
+                            <field name="outstanding_before" string="Actual Native Outstanding Balance"/>
+                            <field name="deadline"/>
+                            <field name="opportunity" optional="show"/>
+                            <field name="required_cash" optional="hide"/>
+                            <field name="cash_allocation_amount" string="Cash" readonly="parent.allocation_method != 'manual' or not selected"/>
+                            <field name="discount_amount" string="Discount"/>
+                            <field name="settlement_amount" string="Settlement"/>
+                            <field name="remaining_after" string="Estimated Remaining Balance"/>
+                            <field name="status" widget="badge" decoration-danger="status in ('invalid','stale')"/>
                         </list>
                     </field>
                     <field name="notes" placeholder="Preparation notes" readonly="state != 'draft'"/>
