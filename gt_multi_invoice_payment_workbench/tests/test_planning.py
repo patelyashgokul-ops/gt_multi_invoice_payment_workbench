@@ -218,15 +218,22 @@ class TestPlanning(WorkbenchCase):
 
     def benchmark(self, n):
         self.cr.execute("SET LOCAL jit = off")
+        term = self.terms() if n > 10 else self.terms((30,))
+        moves = self.env['account.move']
+        # Keep native posting and payment-state computation separate from timing.
+        for start in range(0, n, 20):
+            batch = moves.create([
+                dict(move_type='out_invoice', partner_id=self.partner_a.id, invoice_date='2019-01-01',
+                     invoice_payment_term_id=term.id, invoice_line_ids=[Command.create(dict(
+                         name='Test', price_unit=1000, tax_ids=[Command.clear()]))])
+                for i in range(start, min(start + 20, n))])
+            batch.action_post()
+            self.env.flush_all()
+            moves |= batch
+            _logger.info('Posted %s of %s benchmark invoices', len(moves), n)
         unrelated = self.invoice(10)
         self.match(unrelated, self.init_payment(10, post=True))
         partial = self.ar(unrelated).matched_credit_ids
-        term = self.terms() if n > 10 else self.terms((30,))
-        moves = self.env['account.move'].create([
-            dict(move_type='out_invoice', partner_id=self.partner_a.id, invoice_date='2019-01-01',
-                 invoice_payment_term_id=term.id, invoice_line_ids=[Command.create(dict(
-                     name='Test', price_unit=1000, tax_ids=[Command.clear()]))]) for i in range(n)])
-        moves.action_post()
         d = self.automatic(1000*n-500)
 
         def baseline():
@@ -262,3 +269,4 @@ class TestPlanning(WorkbenchCase):
 
     def test_67_five_hundred(self):
         self.benchmark(500)
+
