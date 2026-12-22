@@ -160,3 +160,99 @@ class Execution(models.Model):
                 and sorted((l.account_id.id, rnd(l.balance)) for l in entry.line_ids - counterpart)
                 == sorted((v['account_id'], rnd(v['balance'])) for v in details))
         return counterpart
+
+    def _verify(self, plan, items, old, original, adjustments):
+        self.env.invalidate_all()
+        moves = items.move_id
+        require(self._original(moves) == original)
+        links = items.matched_credit_ids | items.matched_debit_ids
+        require(old <= links)
+        new = links - old
+        expected = {}
+        source = plan['source']
+        for step in plan['steps']:
+            key = step['line']
+            expected[key, source['credit']] = step['cash']
+            if step['discount']:
+                expected[key, adjustments[key].id] = step['discount']
+                require(adjustments[key].reconciled)
+        require(len(expected) == len(new))
+        rnd = self.currency_id.round
+        details = {r['invoice']: dict(cash=0., discount=0., matches=[]) for r in plan['rows']}
+        for link in new.sorted('id'):
+            d, c = link.debit_move_id, link.credit_move_id
+            amount = expected.pop((d.id, c.id), None)
+            require(amount and link.company_id == self.company_id and not link.exchange_move_id
+                    and all(rnd(a) == amount for a in (link.amount, link.debit_amount_currency,
+                                                      link.credit_amount_currency)))
+            detail = details[d.move_id.id]
+            kind = 'cash' if c.id == source['credit'] else 'discount'
+            detail[kind] = rnd(detail[kind] + link.amount)
+            detail['matches'].append(dict(partial=link.id, full=link.full_reconcile_id.id, debit=d.id,
+                                          credit=c.id, amount=link.amount, kind=kind,
+                                          entry=c.move_id.id, reference=c.move_id.name))
+        caba = moves.tax_cash_basis_created_move_ids.filtered(lambda m: m.tax_cash_basis_rec_id in new)
+        affected = moves | caba | self.env['account.move'].browse([a.move_id.id for a in adjustments.values()])
+        require(all(m.state == 'posted' and m.company_id == self.company_id
+                    and self.currency_id.is_zero(sum(m.line_ids.mapped('balance'))) for m in affected))
+        after = {t['line']: t['open'] for r in plan['rows'] for t in r['terms']}
+        after.update({s['line']: s['after'] for s in plan['steps']})
+        after[source['credit']] = -plan['remaining']
+        for item in items:
+            require(rnd(item.amount_residual) == rnd(item.amount_residual_currency) == after.get(item.id, 0)
+                    and item.reconciled == self.currency_id.is_zero(item.amount_residual))
+        invoices = {m.id: m for m in self.line_ids.invoice_id}
+        for row in plan['rows']:
+            inv = invoices[row['invoice']]
+            detail = details[inv.id]
+            require(rnd(inv.amount_residual) == row['after'] and detail['cash'] == row['cash']
+                    and detail['discount'] == row['discount'])
+            detail.update(invoice=inv.id, reference=inv.name, payment_state=inv.payment_state,
+                          before=row['open'], after=inv.amount_residual,
+                          settlement=rnd(detail['cash'] + detail['discount']))
+        cash = rnd(sum(r['cash'] for r in details.values()))
+        discount = rnd(sum(r['discount'] for r in details.values()))
+        remaining = rnd(-items.browse(source['credit']).amount_residual)
+        require(rnd(plan['available'] - cash) == remaining)
+        return dict(receipt=self.payment_id.name, memo=self.payment_id.memo, caba=caba.ids,
+                    cash=cash, discount=discount, settlement=rnd(cash + discount), remaining=remaining,
+                    before=rnd(sum(r['open'] for r in plan['rows'] if r['selected'])),
+                    after=rnd(sum(details[r['invoice']]['after'] for r in plan['rows'] if r['selected'])),
+                    invoices=list(details.values()))
+
+    def _snapshot(self, result):
+        balances = {i['invoice']: i['after'] for i in result['invoices']}
+        for amount, lines in self.line_ids.grouped(lambda l: balances[l.invoice_id.id]).items():
+            lines._record_after(amount)
+        self._finish(dict(state='executed', execution_key=uuid4().hex, executed_by=self.env.uid,
+                          executed_at=fields.Datetime.now(), evidence=result, actual_cash=result['cash'],
+                          actual_discount=result['discount'], actual_settlement=result['settlement'],
+                          receipt_after=result['remaining'], selected_after=result['after']))
+
+    def _finish(self, values):
+        # Allocation.write is the public draft-only interface.
+        self._record_execution(values)
+
+    def execution_status(self):
+        self.ensure_one()
+        self.check_access('read')
+        if self.state not in ('executed', 'reversed'):
+            return {'status': 'unavailable'}
+        payment = self.payment_id
+        payment.check_access('read')
+        moves = self.line_ids.invoice_id
+        moves.check_access('read')
+        matches = [m for row in self.evidence['invoices'] for m in row['matches']]
+        partials = self.env['account.partial.reconcile'].browse([m['partial'] for m in matches]).exists()
+        if not partials.has_access('read'):
+            return {'status': 'unavailable'}
+        live = {(p.id, p.debit_move_id.id, p.credit_move_id.id, p.amount) for p in partials}
+        count = sum((m['partial'], m['debit'], m['credit'], m['amount']) in live for m in matches)
+        status = 'intact' if count == len(matches) else 'partial' if count else 'removed'
+        move = payment.move_id
+        reversed_payment = (not move or move.state == 'cancel'
+                            or any(m.state == 'posted' for m in move.reversal_move_ids))
+        credit = native.receivables(move).filtered(lambda l: l.id == self.plan['source']['credit'])
+        return dict(status=status, reversed_payment=reversed_payment, surviving=partials.ids,
+                    credit=-credit.amount_residual if credit and move.state == 'posted' else None,
+                    invoices=[(m.id, m.amount_residual) for m in moves])
