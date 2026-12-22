@@ -1,7 +1,7 @@
 from psycopg2 import IntegrityError
 from odoo.exceptions import ValidationError
 from odoo.tools import mute_logger
-from odoo.tests import tagged
+from odoo.tests import Form, tagged
 from .common import MODULE, WorkbenchCase
 
 
@@ -75,3 +75,16 @@ class TestFoundation(WorkbenchCase):
         for pay in (spent, self.init_payment(1000), self.init_payment(-1000, post=True)):
             with self.assertRaises(ValidationError), self.cr.savepoint():
                 self.draft(pay)
+
+    def test_form_workflow(self):
+        pay = self.init_payment(1000, post=True)
+        inv = self.invoice()
+        form = Form(self.headers)
+        form.partner_id = self.partner_a
+        form.payment_id = pay
+        with form.line_ids.new() as row:
+            row.invoice_id = inv
+            row.cash_allocation_amount = 250
+        draft = form.save()
+        self.money(draft.remaining_invoice_balance, 750)
+        self.money(draft.unallocated_cash_amount, 750)

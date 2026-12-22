@@ -34,7 +34,7 @@
                             <field name="currency_id" invisible="1"/>
                             <field name="partner_id" string="Customer" readonly="id or payment_id" options="{'no_create': True}" domain="[('parent_id','=',False)]"/>
                             <field name="payment_id" string="Receipt" readonly="id or not partner_id" options="{'no_create': True}"
-                                   domain="[('commercial_partner_id','=',partner_id),('company_id','=',company_id),('currency_id','=',currency_id),('payment_type','=','inbound'),('partner_type','=','customer'),('state','in',['paid','in_process']),('journal_id.type','=','bank'),('move_id.state','=','posted'),('is_reconciled','=',False)]"/>
+                                   domain="[('commercial_partner_id','=',partner_id),('company_id','=',company_id),('currency_id','=',currency_id),('payment_type','=','inbound'),('partner_type','=','customer'),('state','in',['paid','reconciled']),('journal_id.type','=','bank'),('move_id.state','=','posted'),('is_reconciled','=',False)]"/>
                             <field name="payment_date"/>
                             <field name="journal_id"/>
                             <field name="payment_reference"/>

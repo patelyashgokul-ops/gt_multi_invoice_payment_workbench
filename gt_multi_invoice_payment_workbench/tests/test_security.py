@@ -1,4 +1,4 @@
-from odoo.exceptions import AccessError, ValidationError
+from odoo.exceptions import AccessError, UserError, ValidationError
 from odoo.tests import tagged
 from odoo.tests.common import new_test_user
 
@@ -18,7 +18,11 @@ class TestSecurity(WorkbenchCase):
                 target = rec.with_user(user)
                 with self.assertRaises(AccessError):
                     target.read()
-                self.assertFalse(target.search_count([('id', '=', target.id)]))
+                if target.browse().has_access('read'):
+                    self.assertFalse(target.search_count([('id', '=', target.id)]))
+                else:
+                    with self.assertRaises(AccessError):
+                        target.search_count([('id', '=', target.id)])
             with self.assertRaises(AccessError):
                 line.with_user(user).write({'cash_allocation_amount': 1})
             with self.assertRaises(AccessError):
@@ -48,7 +52,7 @@ class TestSecurity(WorkbenchCase):
         with self.assertRaises((AccessError, ValidationError)), self.cr.savepoint():
             self.add(draft, inv)
         self.actor.write({'company_ids': [(4, company.id)]})
-        with self.assertRaises(ValidationError), self.cr.savepoint():
+        with self.assertRaisesRegex(UserError, "company"), self.cr.savepoint():
             self.lines.with_context(allowed_company_ids=(company | self.env.company).ids).create(
                 dict(allocation_id=draft.id, invoice_id=inv.id))
 

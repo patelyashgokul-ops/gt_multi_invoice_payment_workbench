@@ -12,9 +12,9 @@ def receivables(move):
     return lines.filtered(lambda line: line.account_type == 'asset_receivable')
 
 
-def check_inputs(vals, allowed):
+def check_inputs(self, vals, allowed):
     if vals.keys() - allowed:
-        raise AccessError(_("Only editable draft fields can be set."))
+        raise AccessError(self.env._("Only editable draft fields can be set."))
 
 
 class Allocation(models.Model):
@@ -98,7 +98,7 @@ class Allocation(models.Model):
             if (p.company_id != rec.company_id or p.partner_id.commercial_partner_id != customer
                     or p.payment_type != 'inbound' or p.partner_type != 'customer'
                     or p.journal_id.type != 'bank' or p.payment_method_line_id.code != 'manual'
-                    or p.state not in ('in_process', 'paid') or p.move_id.state != 'posted'
+                    or p.state not in ('paid', 'reconciled') or p.move_id.state != 'posted'
                     or not p.outstanding_account_id or p.currency_id != cur
                     or len(credit) != 1 or credit.currency_id != cur
                     or credit.partner_id.commercial_partner_id != customer
@@ -124,8 +124,13 @@ class Allocation(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        self.check_access('create')
         for vals in vals_list:
-            check_inputs(vals, {'company_id', 'partner_id', 'payment_id', 'allocation_method', 'notes', 'line_ids'})
+            check_inputs(self, vals, {'company_id', 'partner_id', 'payment_id', 'allocation_method', 'notes', 'line_ids'})
+            payment = self.env['account.payment'].browse(vals.get('payment_id'))
+            payment.check_access('read')
+            if not payment.move_id:
+                raise ValidationError(_("Select a posted receipt with an outstanding account journal entry."))
             vals.update(state='draft', prepared_by=self.env.uid, prepared_at=fields.Datetime.now(),
                         executed_by=False, executed_at=False, execution_key=False, available_amount_snapshot=0)
         records = super().create(vals_list)
@@ -134,7 +139,7 @@ class Allocation(models.Model):
 
     def write(self, vals):
         self._draft()
-        check_inputs(vals, {'notes', 'allocation_method', 'line_ids'})
+        check_inputs(self, vals, {'notes', 'allocation_method', 'line_ids'})
         result = super().write(vals)
         self._validate_draft()
         return result
@@ -190,8 +195,12 @@ class AllocationLine(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        self.check_access('create')
         for vals in vals_list:
-            check_inputs(vals, self._editable | {'allocation_id'})
+            check_inputs(self, vals, self._editable | {'allocation_id'})
+            if not vals.get('allocation_id'):
+                raise ValidationError(_("Choose a draft allocation."))
+            self.env['account.move'].browse(vals.get('invoice_id')).check_access('read')
             self.env['gt.payment.allocation'].browse(vals['allocation_id'])._draft()
             vals.update(discount_amount=0, outstanding_after_execution=0)
         records = super().create(vals_list)
@@ -199,7 +208,7 @@ class AllocationLine(models.Model):
         return records
 
     def write(self, vals):
-        check_inputs(vals, self._editable)
+        check_inputs(self, vals, self._editable)
         self.check_access('write')
         self.allocation_id._draft()
         result = super().write(vals)
