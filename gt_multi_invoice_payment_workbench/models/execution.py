@@ -103,6 +103,10 @@ class Execution(models.Model):
             return
         for records in (self.line_ids, self.payment_id, moves, moves.line_ids):
             native.lock(records)
+        for config in (self.company_id, self.currency_id, moves.journal_id,
+                       self.payment_id.payment_method_line_id, moves.invoice_payment_term_id,
+                       moves.invoice_line_ids.tax_ids):
+            native.lock(config, shared=True)
         self.env.invalidate_all()
         moves = self._authorize()
         plan = self._execution_plan()

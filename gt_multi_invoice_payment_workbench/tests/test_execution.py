@@ -294,13 +294,14 @@ class TestExecution(WorkbenchCase):
     def test_revocation(self):
         inv = self.invoice()
         d = self.ready(self.init_payment(500, post=True), (inv, 200))
+        reference = inv.name
         self.env['ir.access'].with_user(self.env.ref('base.user_admin')).create({
             'name': 'Restricted invoice',
             'model_id': self.env.ref('account.model_account_move').id,
             'operation': 'r', 'domain': repr([('id', '!=', inv.id)])})
         with self.assertRaises(AccessError) as denied:
             d.action_execute_allocation()
-        self.assertNotIn(inv.name, str(denied.exception))
+        self.assertNotIn(reference, str(denied.exception))
         self.assertFalse(d.search_count([('id', '=', d.id)]))
 
     def test_company(self):

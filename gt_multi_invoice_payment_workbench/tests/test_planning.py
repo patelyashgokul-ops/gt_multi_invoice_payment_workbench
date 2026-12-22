@@ -231,6 +231,8 @@ class TestPlanning(WorkbenchCase):
             self.env.flush_all()
             moves |= batch
             _logger.info('Posted %s of %s benchmark invoices', len(moves), n)
+        # Fresh test databases may lack statistics on the large native joins.
+        self.cr.execute("ANALYZE account_move_line, account_move, account_partial_reconcile, account_payment")
         unrelated = self.invoice(10)
         self.match(unrelated, self.init_payment(10, post=True))
         partial = self.ar(unrelated).matched_credit_ids

@@ -61,7 +61,13 @@ def invoice_data(rec, inv, terms, source):
     row = dict(invoice=inv.id, date=str(inv.invoice_date or inv.date), terms=items, open=balance,
                offer=0., deadline=False, required=balance, payment_term=term.id)
     taxes = inv.invoice_line_ids.tax_ids
-    if any(t.tax_exigibility == 'on_payment' for t in taxes):
+    cash_taxes = taxes.filtered(lambda t: t.tax_exigibility == 'on_payment')
+    if any(t.tax_exigibility == 'on_payment' and t not in taxes for t in inv.line_ids.tax_line_id):
+        raise ValidationError(rec.env._("Grouped cash-basis taxes require separate accounting review."))
+    if cash_taxes:
+        row.update(cash_basis_journal=rec.company_id.tax_cash_basis_journal_id.id,
+                   cash_basis_taxes=sorted([[t.id, t.amount, t.cash_basis_transition_account_id.id]
+                                            for t in cash_taxes]))
         if (term.early_discount or not rec.company_id.tax_exigibility
                 or not rec.company_id.tax_cash_basis_journal_id
                 or any(t.tax_exigibility == 'on_payment' and not t.cash_basis_transition_account_id for t in taxes)):
@@ -105,15 +111,15 @@ def invoices(rec, moves, source, skip=False):
 
 
 
-def lock(records):
+def lock(records, *, shared=False):
     """Never wait while holding a partial lock set."""
     if not records:
         return
-    records.check_access('write')
+    records.check_access('read' if shared else 'write')
     records.flush_recordset()
     rows = records.env.execute_query(SQL(
-        "SELECT id FROM %s WHERE id IN %s ORDER BY id FOR UPDATE SKIP LOCKED",
-        SQL.identifier(records._table), tuple(records.ids)))
+        "SELECT id FROM %s WHERE id IN %s ORDER BY id %s SKIP LOCKED",
+        SQL.identifier(records._table), tuple(records.ids), SQL("FOR SHARE") if shared else SQL("FOR UPDATE")))
     if len(rows) != len(set(records.ids)):
         raise ValidationError(records.env._("Allocation or accounting data is busy or missing. Reload and retry."))
     records.invalidate_recordset()
