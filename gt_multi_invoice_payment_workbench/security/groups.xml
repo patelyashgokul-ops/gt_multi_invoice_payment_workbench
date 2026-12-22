@@ -1,0 +1,9 @@
+<odoo>
+    <record id="group_user" model="res.groups">
+        <field name="name">Payment Workbench User</field>
+    </record>
+    <record id="group_manager" model="res.groups">
+        <field name="name">Payment Workbench Manager</field>
+        <field name="implied_ids" eval="[(4, ref('group_user'))]"/>
+    </record>
+</odoo>

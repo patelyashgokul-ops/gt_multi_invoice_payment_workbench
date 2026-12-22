@@ -1,0 +1,7 @@
+id,name,model_id,group_id/id,operation,domain
+access_own,Own allocations,gt.payment.allocation,group_user,cru,"[('prepared_by','=',user.id)]"
+access_manager,Company allocations,gt.payment.allocation,group_manager,cru,
+company_rule,Allowed companies,gt.payment.allocation,,crud,"[('company_id','in',company_ids)]"
+line_own,Own lines,gt.payment.allocation.line,group_user,crud,"[('allocation_id.prepared_by','=',user.id)]"
+line_manager,Company lines,gt.payment.allocation.line,group_manager,crud,
+line_company_rule,Allowed line companies,gt.payment.allocation.line,,crud,"[('company_id','in',company_ids)]"
