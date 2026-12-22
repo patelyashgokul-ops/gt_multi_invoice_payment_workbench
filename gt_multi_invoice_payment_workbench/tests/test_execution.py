@@ -101,4 +101,6 @@ class TestExecution(WorkbenchCase):
 
     def test_scale(self):
         self.run_batch(50)
+
+    def test_hundred(self):
         self.run_batch(100)
