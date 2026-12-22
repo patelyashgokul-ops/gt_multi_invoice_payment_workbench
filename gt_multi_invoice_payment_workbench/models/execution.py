@@ -116,6 +116,11 @@ class Execution(models.Model):
         credit = by_id[plan['source']['credit']]
         old = items.matched_credit_ids | items.matched_debit_ids
         original = self._original(moves)
+        # Under REPEATABLE READ, new IDs above these watermarks in the
+        # company can only be our own transaction's new accounting records.
+        watermarks = {name: self.env[name].search([('company_id', '=', self.company_id.id)],
+                                                  order='id desc', limit=1).id or 0
+                      for name in ('account.payment', 'account.move')}
         adjustments = {}
         pairs = []
         for step in plan['steps']:
@@ -128,6 +133,12 @@ class Execution(models.Model):
         if adjustments:
             reconcile([(by_id[k], line, -line.balance) for k, line in adjustments.items()], self.currency_id)
         result = self._verify(plan, items, old, original, adjustments)
+        allowed = result['caba'] + [a.move_id.id for a in adjustments.values()]
+        for name, last in watermarks.items():
+            domain = [('company_id', '=', self.company_id.id), ('id', '>', last)]
+            if name == 'account.move':
+                domain.append(('id', 'not in', allowed))
+            require(not self.env[name].search(domain, limit=1))
         self._snapshot(result)
 
     def _original(self, moves):
@@ -191,7 +202,12 @@ class Execution(models.Model):
             detail['matches'].append(dict(partial=link.id, full=link.full_reconcile_id.id, debit=d.id,
                                           credit=c.id, amount=link.amount, kind=kind,
                                           entry=c.move_id.id, reference=c.move_id.name))
+        if not old and all(i.reconciled for i in new.debit_move_id | new.credit_move_id):
+            require(all(p.full_reconcile_id for p in new))
         caba = moves.tax_cash_basis_created_move_ids.filtered(lambda m: m.tax_cash_basis_rec_id in new)
+        for invoice in new.debit_move_id.move_id:
+            if invoice.line_ids.filtered(lambda l: l.tax_line_id.tax_exigibility == 'on_payment' and l.balance):
+                require(invoice in caba.tax_cash_basis_origin_move_id)
         affected = moves | caba | self.env['account.move'].browse([a.move_id.id for a in adjustments.values()])
         require(all(m.state == 'posted' and m.company_id == self.company_id
                     and self.currency_id.is_zero(sum(m.line_ids.mapped('balance'))) for m in affected))
@@ -224,14 +240,10 @@ class Execution(models.Model):
         balances = {i['invoice']: i['after'] for i in result['invoices']}
         for amount, lines in self.line_ids.grouped(lambda l: balances[l.invoice_id.id]).items():
             lines._record_after(amount)
-        self._finish(dict(state='executed', execution_key=uuid4().hex, executed_by=self.env.uid,
+        self._record_execution(dict(state='executed', execution_key=uuid4().hex, executed_by=self.env.uid,
                           executed_at=fields.Datetime.now(), evidence=result, actual_cash=result['cash'],
                           actual_discount=result['discount'], actual_settlement=result['settlement'],
                           receipt_after=result['remaining'], selected_after=result['after']))
-
-    def _finish(self, values):
-        # Allocation.write is the public draft-only interface.
-        self._record_execution(values)
 
     def execution_status(self):
         self.ensure_one()
@@ -250,7 +262,7 @@ class Execution(models.Model):
         count = sum((m['partial'], m['debit'], m['credit'], m['amount']) in live for m in matches)
         status = 'intact' if count == len(matches) else 'partial' if count else 'removed'
         move = payment.move_id
-        reversed_payment = (not move or move.state == 'cancel'
+        reversed_payment = (payment.state == 'canceled' or not move or move.state == 'cancel'
                             or any(m.state == 'posted' for m in move.reversal_move_ids))
         credit = native.receivables(move).filtered(lambda l: l.id == self.plan['source']['credit'])
         return dict(status=status, reversed_payment=reversed_payment, surviving=partials.ids,

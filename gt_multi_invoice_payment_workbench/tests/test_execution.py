@@ -13,7 +13,11 @@ from ..models import execution
 
 @tagged('post_install', '-at_install')
 class TestExecution(WorkbenchCase):
-    tax = spike.TestAccounting.tax
+    def tax(self, cash=False):
+        if not hasattr(self, '_test_tax'):
+            self._test_tax = spike.TestAccounting.tax(self, cash)
+        return self._test_tax
+
     discount_fixture = spike.TestAccounting.discount_fixture
     terms = planning.TestPlanning.terms
     automatic = planning.TestPlanning.automatic
@@ -88,8 +92,19 @@ class TestExecution(WorkbenchCase):
         d = self.benchmark(n)
         before = self.baseline(d)
         t, q = perf_counter(), self.cr.sql_log_count
-        d.action_execute_allocation()
-        logging.getLogger(__name__).info('EXEC %s %.4f queries %s states %s', n, perf_counter()-t,
+        times = {}
+        def timed(fn):
+            def measure(*args, **kwargs):
+                start = perf_counter()
+                result = fn(*args, **kwargs)
+                times[fn.__name__] = times.get(fn.__name__, 0) + perf_counter()-start
+                return result
+            return measure
+        with patch.object(execution, 'reconcile', timed(execution.reconcile)), \
+                patch.object(type(d), '_snapshot', timed(type(d)._snapshot)), \
+                patch.object(execution.native, 'lock', timed(execution.native.lock)):
+            d.action_execute_allocation()
+        logging.getLogger(__name__).info('EXEC %s %.4f stages %s queries %s states %s', n, perf_counter()-t, times,
             self.cr.sql_log_count-q, set(d.line_ids.invoice_id.mapped('payment_state')))
         self.assertEqual(d.line_ids.mapped('outstanding_before'), [0]*(n-1)+[500])
         self.assertEqual(before[0][:2], self.baseline(d)[0][:2])
@@ -127,8 +142,6 @@ class TestExecution(WorkbenchCase):
 
     def test_installments(self):
         term = self.terms()
-        for line, amount in zip(term.line_ids, [40, 60]):
-            self.assertTrue(line)
         term.write({'line_ids': [Command.update(l.id, {'value_amount': a})
                                  for l, a in zip(term.line_ids, [40, 60])]})
         inv = self.invoice(invoice_payment_term_id=term)
@@ -175,7 +188,7 @@ class TestExecution(WorkbenchCase):
         original = execution.reconcile
         def fail(*args):
             raise ValidationError('forced')
-        for method in ('_discount', '_verify', '_snapshot', '_finish'):
+        for method in ('_discount', '_verify', '_snapshot', '_record_execution'):
             with patch.object(type(d), method, fail), self.assertRaisesRegex(ValidationError, 'forced'):
                 d.action_execute_allocation()
             self.assertEqual(before, self.baseline(d))
@@ -236,13 +249,30 @@ class TestExecution(WorkbenchCase):
             d.action_execute_allocation()
 
     def test_precision(self):
-        for increment, cash in [(1, 333), (.001, 333.123), (.05, 333.15)]:
-            self.env.company.currency_id.rounding = increment
-            inv = self.invoice()
-            d = self.ready(self.init_payment(500, post=True), (inv, cash))
+        for code, increment, cash in [('XJA', 1, 333), ('XJB', .001, 333.123), ('XJC', .05, 333.15)]:
+            currency = self.env['res.currency'].create(dict(name=code, symbol=code, rounding=increment))
+            data = self.setup_other_company(name=code, currency_id=currency.id)
+            company = data['company']
+            self.actor.write({'company_ids': [Command.link(company.id)]})
+            bank = data['default_journal_bank']
+            bank.inbound_payment_method_line_ids[:1].payment_account_id = bank.default_account_id
+            inv = self.env['account.move'].with_company(company).create(dict(
+                move_type='out_invoice', invoice_date='2019-01-01', partner_id=self.partner_a.id,
+                invoice_line_ids=[Command.create(dict(name='Precision', price_unit=1000,
+                                                      tax_ids=[Command.clear()]))]))
+            inv.action_post()
+            payment = self.env['account.payment'].with_company(company).create(dict(
+                amount=500, partner_id=self.partner_a.id, payment_type='inbound', partner_type='customer',
+                journal_id=bank.id))
+            payment.action_post()
+            d = self.headers.with_company(company).create(dict(payment_id=payment.id))
+            d.env['gt.payment.allocation.line'].create(dict(
+                allocation_id=d.id, invoice_id=inv.id, cash_allocation_amount=cash))
+            d.action_prepare_allocation()
             d.action_execute_allocation()
-            self.money(inv.amount_residual, 1000-cash)
-            self.money(d.receipt_after, 500-cash)
+            self.assertEqual(d.currency_id, currency)
+            self.assertEqual(inv.amount_residual, currency.round(1000-cash))
+            self.assertEqual(d.receipt_after, currency.round(500-cash))
 
     def test_protection(self):
         inv = self.invoice()
@@ -259,4 +289,37 @@ class TestExecution(WorkbenchCase):
         with self.assertRaises(ValidationError):
             d.action_execute_allocation()
         self.assertEqual(before, self.baseline(d))
+
+
+    def test_revocation(self):
+        inv = self.invoice()
+        d = self.ready(self.init_payment(500, post=True), (inv, 200))
+        self.env['ir.access'].with_user(self.env.ref('base.user_admin')).create({
+            'name': 'Restricted invoice',
+            'model_id': self.env.ref('account.model_account_move').id,
+            'operation': 'r', 'domain': repr([('id', '!=', inv.id)])})
+        with self.assertRaises(AccessError) as denied:
+            d.action_execute_allocation()
+        self.assertNotIn(inv.name, str(denied.exception))
+        self.assertFalse(d.search_count([('id', '=', d.id)]))
+
+    def test_company(self):
+        inv = self.invoice()
+        d = self.ready(self.init_payment(500, post=True), (inv, 200))
+        company = self.setup_other_company()['company']
+        user = self.make_user('outside', 'manager')
+        user.write({'company_ids': [Command.set(company.ids)], 'company_id': company.id})
+        for allowed in (company.ids, d.company_id.ids):
+            with self.assertRaises(AccessError):
+                d.with_user(user).with_context(allowed_company_ids=allowed).action_execute_allocation()
+        self.money(inv.amount_residual, 1000)
+
+    def test_rejected_cash_basis(self):
+        tax = self.tax(cash=True)
+        inv = self.invoice(tax=tax)
+        d = self.ready(self.init_payment(500, post=True), (inv, 200))
+        self.env.company.tax_cash_basis_journal_id = False
+        with self.assertRaises(ValidationError):
+            d.action_execute_allocation()
+        self.money(inv.amount_residual, 1100)
 
