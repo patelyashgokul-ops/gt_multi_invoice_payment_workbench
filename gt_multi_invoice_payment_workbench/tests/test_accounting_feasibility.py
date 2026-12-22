@@ -1,4 +1,4 @@
-"""Disposable accounting experiments. No reconciliation code is loaded by the addon."""
+"""Phase 1 standalone native accounting experiments, independent of execution actions."""
 from unittest.mock import patch
 
 from odoo import Command

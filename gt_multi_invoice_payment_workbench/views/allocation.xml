@@ -29,8 +29,9 @@
                     <button type="object" name="action_reset_allocation" string="Reset Allocation" invisible="not id or state not in ('draft','ready')" confirm="Clear all planned amounts?"/>
                     <button type="object" name="action_prepare_allocation" string="Prepare Allocation" invisible="not id or state != 'draft'" class="btn-primary"/>
                     <button type="object" name="action_return_to_draft" string="Return to Draft" invisible="not id or state != 'ready'"/>
+                    <field name="can_execute" invisible="1"/>
                     <button name="action_execute_allocation" type="object" string="Execute Allocation" class="btn-primary"
-                            groups="gt_multi_invoice_payment_workbench.group_user" invisible="state != 'ready'"
+                            groups="gt_multi_invoice_payment_workbench.group_user" invisible="not can_execute"
                             confirm="This action will reconcile the selected existing customer receipt against the approved invoices. Confirm the proposed cash, discount and remaining balances shown on the form."/>
                     <button name="action_cancel" string="Cancel allocation" type="object"
                             confirm="Cancel this allocation permanently?" invisible="not id or state not in ('draft','ready')"/>

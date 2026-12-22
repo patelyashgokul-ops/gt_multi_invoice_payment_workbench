@@ -3,7 +3,7 @@ from contextvars import ContextVar
 from math import isfinite
 from uuid import uuid4
 
-from odoo import Command, fields, models, _
+from odoo import Command, api, fields, models, _
 from odoo.exceptions import AccessError, ValidationError
 
 from . import native
@@ -71,6 +71,20 @@ class Execution(models.Model):
         "CHECK ((state IN ('executed','reversed')) = (execution_key IS NOT NULL) AND "
         "(execution_key IS NULL OR (executed_by IS NOT NULL AND executed_at IS NOT NULL AND evidence IS NOT NULL)))",
         'Execution evidence is required.')
+
+    can_execute = fields.Boolean(compute='_compute_can_execute')
+
+    @api.depends('state', 'line_ids.invoice_id', 'payment_id')
+    @api.depends_context('uid', 'company')
+    def _compute_can_execute(self):
+        for rec in self:
+            rec.can_execute = (rec.state == 'ready' and rec.has_access('write')
+                               and rec.company_id in rec.env.companies and rec.line_ids.has_access('write')
+                               and rec.payment_id.has_access('write')
+                               and (rec.line_ids.invoice_id | rec.payment_id.move_id).has_access('write')
+                               and (rec.line_ids.invoice_id | rec.payment_id.move_id).line_ids.has_access('write')
+                               and rec.env['account.partial.reconcile'].has_access('create')
+                               and rec.env['account.full.reconcile'].has_access('create'))
 
     def _authorize(self):
         self._guard(('ready', 'executed'))

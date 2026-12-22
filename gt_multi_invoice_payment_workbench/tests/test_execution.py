@@ -107,6 +107,10 @@ class TestExecution(WorkbenchCase):
         logging.getLogger(__name__).info('EXEC %s %.4f stages %s queries %s states %s', n, perf_counter()-t, times,
             self.cr.sql_log_count-q, set(d.line_ids.invoice_id.mapped('payment_state')))
         self.assertEqual(d.line_ids.mapped('outstanding_before'), [0]*(n-1)+[500])
+        # This test chart clears through the bank account directly.
+        self.assertEqual(d.line_ids.invoice_id.mapped('payment_state'), ['paid']*(n-1)+['partial'])
+        self.assertEqual(len(d.evidence['invoices']), n)
+        self.assertEqual(len(d.execution_status()['surviving']), n if n == 10 else 2*n-1)
         self.assertEqual(before[0][:2], self.baseline(d)[0][:2])
         self.money(d.actual_cash, n*1000-500)
         self.money(d.receipt_after, 0)
@@ -119,6 +123,9 @@ class TestExecution(WorkbenchCase):
 
     def test_hundred(self):
         self.run_batch(100)
+
+    def test_large(self):
+        self.run_batch(150)
 
     def test_excess_history(self):
         p = self.init_payment(12000, post=True)
@@ -323,4 +330,49 @@ class TestExecution(WorkbenchCase):
         with self.assertRaises(ValidationError):
             d.action_execute_allocation()
         self.money(inv.amount_residual, 1100)
+
+
+    def test_read_only(self):
+        inv = self.invoice()
+        d = self.ready(self.init_payment(500, post=True), (inv, 200))
+        self.env['ir.access'].with_user(self.env.ref('base.user_admin')).create({
+            'name': 'Invoice view only',
+            'model_id': self.env.ref('account.model_account_move').id,
+            'operation': 'w', 'domain': repr([('id', '!=', inv.id)])})
+        self.assertTrue(d.has_access('read'))
+        self.assertFalse(d.can_execute)
+        with self.assertRaises(AccessError):
+            d.action_execute_allocation()
+        self.money(inv.amount_residual, 1000)
+
+    def test_fiscal_lock(self):
+        inv, pay = self.discount_fixture('2019-01-11')
+        d = self.ready(pay, (inv, 1078))
+        self.env.company.fiscalyear_lock_date = pay.date
+        before = self.baseline(d)
+        with self.assertRaises(ValidationError):
+            d.action_execute_allocation()
+        self.assertEqual(before, self.baseline(d))
+
+    def test_previous_and_separate(self):
+        pay = self.init_payment(10000, post=True)
+        settled = self.invoice(3000)
+        self.match(settled, pay)
+        old = self.ar(settled).matched_credit_ids
+        d = self.ready(pay, (self.invoice(6000), 5500))
+        self.assertTrue(d.can_execute)
+        d.action_execute_allocation()
+        self.money(d.available_amount_snapshot, 7000)
+        self.money(d.receipt_after, 1500)
+        self.assertEqual(self.ar(settled).matched_credit_ids, old)
+        self.assertNotIn(old.id, d.execution_status()['surviving'])
+        self.assertFalse(d.can_execute)
+
+    def test_customer_revalidation(self):
+        d = self.ready(self.init_payment(500, post=True), (self.invoice(), 200))
+        # Simulate a corrupt relationship below the public ORM guard.
+        d._record_execution({'partner_id': self.partner_b.id})
+        with self.assertRaises(ValidationError):
+            d.action_execute_allocation()
+        self.assertFalse(d.evidence)
 
