@@ -3,17 +3,22 @@
         <field name="name">gt.payment.allocation.list</field>
         <field name="model">gt.payment.allocation</field>
         <field name="arch" type="xml">
-            <list delete="0" duplicate="0">
-                <field name="payment_id"/>
-                <field name="payment_date"/>
-                <field name="partner_id"/>
-                <field name="company_id" groups="base.group_multi_company"/>
+            <list delete="0" duplicate="0" default_order="id desc" limit="40">
+                <field name="name" string="Allocation"/>
+                <field name="partner_id" string="Customer"/>
+                <field name="payment_id" string="Receipt"/>
+                <field name="receipt_date" optional="show"/>
+                <field name="allocation_method" optional="hide"/>
                 <field name="currency_id" column_invisible="True"/>
-                <field name="available_cash"/>
-                <field name="allocated_cash_total"/>
-                <field name="receipt_after"/>
-                <field name="prepared_by"/>
-                <field name="state" widget="badge"/>
+                <field name="state" widget="badge" decoration-success="state == 'executed'" decoration-info="state == 'ready'"/>
+                <field name="summary_cash" string="Cash" help="Proposed until execution, then actual cash."/>
+                <field name="summary_discount" string="Discount" optional="show"/>
+                <field name="summary_total" string="Settlement" optional="show"/>
+                <field name="summary_credit" string="Credit left"/>
+                <field name="checked_status" string="Last verified" decoration-warning="checked_status and checked_status != 'intact'"/>
+                <field name="checked_at" optional="hide"/>
+                <field name="executed_at" optional="hide"/>
+                <field name="company_id" groups="base.group_multi_company"/>
             </list>
         </field>
     </record>
@@ -21,13 +26,13 @@
         <field name="name">gt.payment.allocation.form</field>
         <field name="model">gt.payment.allocation</field>
         <field name="arch" type="xml">
-            <form delete="0" duplicate="0">
+            <form class="gt_workbench" delete="0" duplicate="0">
                 <header>
-                    <button type="object" name="action_load_outstanding" string="Load Outstanding Invoices" invisible="not id or state != 'draft'"/>
+                    <button type="object" name="action_load_outstanding" string="Load Outstanding Invoices" class="btn-primary" invisible="not payment_id or state != 'draft'"/>
                     <button type="object" name="action_auto_allocate" string="Auto Allocate" invisible="not id or state != 'draft' or allocation_method == 'manual'"/>
                     <button type="object" name="action_refresh_outstanding" string="Refresh Outstanding" invisible="not id or state not in ('draft','ready')"/>
                     <button type="object" name="action_reset_allocation" string="Reset Allocation" invisible="not id or state not in ('draft','ready')" confirm="Clear all planned amounts?"/>
-                    <button type="object" name="action_prepare_allocation" string="Prepare Allocation" invisible="not id or state != 'draft'" class="btn-primary"/>
+                    <button type="object" name="action_prepare_allocation" string="Prepare Allocation" invisible="not line_ids or state != 'draft'" class="btn-primary"/>
                     <button type="object" name="action_return_to_draft" string="Return to Draft" invisible="not id or state != 'ready'"/>
                     <field name="can_execute" invisible="1"/>
                     <button name="action_execute_allocation" type="object" string="Execute Allocation" class="btn-primary"
@@ -35,71 +40,117 @@
                             confirm="This action will reconcile the selected existing customer receipt against the approved invoices. Confirm the proposed cash, discount and remaining balances shown on the form."/>
                     <button name="action_cancel" string="Cancel allocation" type="object"
                             confirm="Cancel this allocation permanently?" invisible="not id or state not in ('draft','ready')"/>
+                    <button name="action_refresh_status" type="object" string="Refresh Status" invisible="not execution_key" class="btn-primary"/>
+                    <button name="action_review_reversal" type="object" string="Review Reversal" invisible="not execution_key" groups="gt_multi_invoice_payment_workbench.group_manager" confirm="Inspect original matches and amounts on this form before continuing to native entries. Check adjustment and tax effects. Only reverse intended relationships using authorized native controls."/>
+                    <button name="action_print_summary" type="object" string="Print Summary" invisible="not id or state == 'cancelled'"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,ready,executed,cancelled"/>
                 </header>
                 <sheet>
+                    <h2><field name="name" readonly="1"/></h2>
+                    <p invisible="payment_id">Select a customer and an existing posted manual bank receipt with available credit.</p>
                     <group>
-                        <group string="Receipt">
-                            <field name="company_id" readonly="id" groups="base.group_multi_company"/>
-                            <field name="currency_id" invisible="1"/>
-                            <field name="partner_id" string="Customer" readonly="id or payment_id" force_save="1" options="{'no_create': True}" domain="[('parent_id','=',False)]"/>
+                        <group string="Customer receipt">
+                            <field name="company_id" readonly="id or payment_id"/>
+                            <field name="currency_id"/>
+                            <field name="partner_id" string="Customer" readonly="id" options="{'no_create': True}" domain="[('parent_id','=',False)]"/>
                             <field name="payment_id" string="Receipt" readonly="id or not partner_id" options="{'no_create': True}"
                                    domain="[('commercial_partner_id','=',partner_id),('company_id','=',company_id),('currency_id','=',currency_id),('payment_type','=','inbound'),('partner_type','=','customer'),('state','in',['paid','reconciled']),('journal_id.type','=','bank'),('payment_method_line_id.code','=','manual'),('outstanding_account_id','!=',False),('move_id.state','=','posted'),('is_reconciled','=',False)]"/>
-                            <field name="allocation_method" readonly="state != 'draft'"/>
-                            <field name="payment_date"/>
+                            <field name="original_amount" string="Original receipt"/>
+                            <field name="receipt_date"/>
                             <field name="journal_id"/>
-                            <field name="payment_reference"/>
+                            <field name="payment_reference" string="Current memo"/>
                         </group>
-                        <group string="Actual execution amounts" invisible="state not in ('executed','reversed')">
-                            <field name="execution_key"/>
-                            <field name="executed_by"/>
-                            <field name="executed_at"/>
-                            <field name="available_amount_snapshot"/>
-                            <field name="actual_cash"/>
-                            <field name="actual_discount"/>
-                            <field name="actual_settlement"/>
-                            <field name="receipt_after"/>
-                            <field name="selected_after"/>
-                            <field name="available_cash" string="Current native receipt credit"/>
-                        </group>
-                        <group string="Planned amounts" invisible="state in ('executed','reversed')">
-                            <field name="available_cash" string="Available Receipt"/>
-                            <field name="selected_outstanding" string="Selected Outstanding"/>
-                            <field name="allocated_cash_total" string="Proposed Cash"/>
-                            <field name="eligible_discount_total" string="Proposed Discount"/>
-                            <field name="allocated_settlement_total" string="Proposed Settlement"/>
-                            <field name="unallocated_cash_amount" string="Unallocated Receipt"/>
-                            <field name="remaining_invoice_balance" string="Selected Remaining"/>
-                            <field name="all_remaining" string="All Loaded Remaining"/>
-                            <field name="selected_count" string="Selected"/>
-                            <field name="full_count" string="Fully Planned"/>
-                            <field name="partial_count" string="Partially Planned"/>
-                            <field name="unallocated_count" string="Unallocated Invoices"/>
+                        <group string="Allocation">
+                            <field name="allocation_method" string="Strategy" readonly="state != 'draft'"/>
+                            <field name="selected_count" string="Selected invoices"/>
+                            <field name="prepared_by"/>
+                            <field name="prepared_at"/>
+                            <field name="reviewed_by" invisible="not reviewed_by"/>
+                            <field name="reviewed_at" invisible="not reviewed_at"/>
+                            <field name="execution_key" invisible="not execution_key"/>
+                            <field name="executed_by" invisible="not execution_key"/>
+                            <field name="executed_at" invisible="not execution_key"/>
                         </group>
                     </group>
-                    <div role="status" class="alert alert-warning" invisible="not warning"><field name="warning"/></div>
-                    <p invisible="state != 'draft'">Ready plans do not post or reconcile. Run Auto Allocate after changing priorities or selection. Reset to clear manual amounts.</p>
+                    <div invisible="state != 'draft'" class="text-muted">
+                        <p invisible="allocation_method != 'oldest_due_first'">Start with the earliest open installment, across all invoices.</p>
+                        <p invisible="allocation_method != 'newest_invoice_first'">Start with the latest invoice date.</p>
+                        <p invisible="allocation_method != 'custom_priority'">Enter priorities, lowest number first, then run Auto Allocate.</p>
+                        <p invisible="allocation_method != 'discount_first'">Fund eligible discounts by deadline first, then allocate by maturity. Savings are not guaranteed.</p>
+                        <p invisible="allocation_method != 'manual'">Enter cash for each selected invoice. Save to verify discounts. Clear cash before deselecting a row. Reset before changing strategy.</p>
+                        <p invisible="line_ids or not payment_id">Load outstanding invoices or add an open invoice below. If none appear, check the customer, currency and receivable account.</p>
+                    </div>
+                    <div invisible="execution_key or state == 'cancelled'">
+                        <h4 invisible="state != 'ready'">Review allocation</h4>
+                        <p invisible="state != 'ready'">No accounting changes yet. Execution reconciles the existing receipt against the selected invoices. No new payment will be created.</p>
+                        <div class="alert alert-warning" role="status" invisible="not stale and not warning">
+                            Balances or terms changed. Return to draft, refresh outstanding balances and check manual amounts or run Auto Allocate. Prepare again.
+                            <field name="warning"/>
+                            <div>Receipt at last calculation <field name="available_amount_snapshot"/></div>
+                        </div>
+                        <div class="gt_totals">
+                            <div>Available receipt<field name="available_cash" widget="monetary"/></div>
+                            <div>Selected outstanding<field name="selected_outstanding" widget="monetary"/></div>
+                            <div>Proposed cash<field name="allocated_cash_total" widget="monetary"/></div>
+                            <div>Proposed discount<field name="eligible_discount_total" widget="monetary"/></div>
+                            <div>Proposed settlement<field name="allocated_settlement_total" widget="monetary"/></div>
+                            <div>Unallocated receipt<field name="unallocated_cash_amount" widget="monetary"/></div>
+                            <div>Expected outstanding<field name="remaining_invoice_balance" widget="monetary"/></div>
+                        </div>
+                    </div>
+                    <div invisible="not execution_key">
+                        <h4>At execution</h4>
+                        <p><field name="customer_label"/> · <field name="receipt_label"/> · Fully settled <field name="settled_count"/> · Partially settled <field name="part_count"/></p>
+                        <div class="gt_totals">
+                            <div>Receipt before<field name="available_amount_snapshot" widget="monetary"/></div>
+                            <div>Selected before<field name="before_selected" widget="monetary"/></div>
+                            <div>Allocated cash<field name="actual_cash" widget="monetary"/></div>
+                            <div>Recognized discount<field name="actual_discount" widget="monetary"/></div>
+                            <div>Actual settlement<field name="actual_settlement" widget="monetary"/></div>
+                            <div>Credit after<field name="receipt_after" widget="monetary"/></div>
+                            <div>Outstanding after<field name="selected_after" widget="monetary"/></div>
+                        </div>
+                        <h4>Accounting review</h4>
+                        <group>
+                            <group>
+                                <field name="checked_status" string="Last verified matches" widget="badge" decoration-success="checked_status == 'intact'" decoration-warning="checked_status != 'intact'"/>
+                                <field name="checked_at"/>
+                            </group>
+                            <group>
+                                <field name="payment_state" string="Current payment state"/>
+                                <field name="available_cash" string="Current eligible credit"/>
+                            </group>
+                        </group>
+                        <p>Refresh status to check the original matches. Settlement does not confirm bank clearance. Reversal performer and date are unknown.</p>
+                        <field name="observations" invisible="not observations"/>
+                        <button name="action_receipt" type="object" string="Original Receipt" class="btn-secondary"/>
+                        <button name="action_invoices" type="object" string="Related Invoices" class="btn-secondary"/>
+                        <button name="action_entries" type="object" string="Receipt and Adjustment Entries" class="btn-secondary"/>
+                    </div>
+                    <separator string="Invoice allocations"/>
                     <field name="line_ids" readonly="state != 'draft' or not payment_id">
-                        <list editable="bottom">
+                        <list editable="bottom" limit="40">
                             <field name="currency_id" column_invisible="True"/>
                             <field name="selected"/>
-                            <field name="priority_sequence" string="Priority"/>
-                            <field name="invoice_id" options="{'no_create': True}"
+                            <field name="priority_sequence" column_invisible="parent.allocation_method != 'custom_priority'" string="Priority"/>
+                            <field name="invoice_id" options="{'no_create': True}" readonly="id"
                                 domain="[('company_id','=',parent.company_id),('commercial_partner_id','=',parent.partner_id),('currency_id','=',parent.currency_id),('move_type','=','out_invoice'),('state','=','posted'),('amount_residual','&gt;',0)]"/>
-                            <field name="invoice_date"/>
-                            <field name="due_date"/>
-                            <field name="customer_id" optional="hide"/>
-                            <field name="original_total" optional="hide"/>
-                            <field name="outstanding_before" string="Actual Native Outstanding Balance"/>
-                            <field name="deadline"/>
-                            <field name="opportunity" optional="show"/>
-                            <field name="required_cash" optional="hide"/>
+                            <field name="invoice_date" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>
+                            <field name="due_date" column_invisible="parent.state in ('executed','reversed')"/>
+                            <field name="history_reference" string="Original invoice" column_invisible="not parent.execution_key"/>
+                            <field name="history_date" string="Invoice date" optional="hide" column_invisible="not parent.execution_key"/>
+                            <field name="history_before" string="Before" column_invisible="not parent.execution_key"/>
+                            <field name="outstanding_before" string="Live outstanding"/>
+                            <field name="deadline" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>
+                            <field name="opportunity" string="Eligible" optional="show" column_invisible="parent.state in ('executed','reversed')"/>
+                            <field name="required_cash" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>
                             <field name="cash_allocation_amount" string="Cash" readonly="parent.allocation_method != 'manual' or not selected"/>
                             <field name="discount_amount" string="Discount"/>
                             <field name="settlement_amount" string="Settlement"/>
-                            <field name="outstanding_after_execution" column_invisible="parent.state not in ('executed','reversed')"/>
-                            <field name="remaining_after" column_invisible="parent.state in ('executed','reversed')" string="Estimated Remaining Balance"/>
+                            <field name="outstanding_after_execution" string="After" column_invisible="not parent.execution_key"/>
+                            <field name="remaining_after" column_invisible="parent.state in ('executed','reversed')" string="Expected left"/>
                             <field name="status" column_invisible="parent.state in ('executed','reversed')" widget="badge" decoration-danger="status in ('invalid','stale')"/>
+                            <field name="match_details" string="Original matches" column_invisible="not parent.execution_key"/>
                         </list>
                     </field>
                     <field name="notes" placeholder="Preparation notes" readonly="state != 'draft'"/>
@@ -112,11 +163,34 @@
         <field name="model">gt.payment.allocation</field>
         <field name="arch" type="xml">
             <search>
+                <field name="name" string="Allocation"/>
                 <field name="partner_id"/>
                 <field name="payment_id"/>
-                <filter name="drafts" string="Drafts" domain="[('state','=','draft')]"/>
+                <field name="payment_reference"/>
+                <field name="line_ids" string="Invoice" filter_domain="[('line_ids.invoice_id.name','ilike',self)]"/>
+                <field name="execution_key"/>
+                <filter name="mine" string="My Allocations" domain="[('prepared_by','=',uid)]"/>
                 <separator/>
-                <filter name="mine" string="My allocations" domain="[('prepared_by','=',uid)]"/>
+                <filter name="draft" string="Draft" domain="[('state','=','draft')]"/>
+                <filter name="ready" string="Ready" domain="[('state','=','ready')]"/>
+                <filter name="executed" string="Executed" domain="[('state','=','executed')]"/>
+                <filter name="cancelled" string="Cancelled" domain="[('state','=','cancelled')]"/>
+                <filter name="reversed" string="Reversed" domain="[('state','=','reversed')]"/>
+                <separator/>
+                <filter name="intact" string="Last check · Intact" domain="[('checked_status','=','intact')]"/>
+                <filter name="partial" string="Last check · Partially Unreconciled" domain="[('checked_status','=','partial')]"/>
+                <filter name="removed" string="Last check · Fully Unreconciled" domain="[('checked_status','=','removed')]"/>
+                <filter name="receipt" string="Last check · Receipt Reversed" domain="[('checked_status','=','receipt')]"/>
+                <filter name="review" string="Last check · Review Required" domain="[('checked_status','=','review')]"/>
+                <filter name="unverified" string="Awaiting verification" domain="[('execution_key','!=',False),('checked_at','=',False)]"/>
+                <group>
+                    <filter name="by_partner_id" string="Customer" context="{'group_by':'partner_id'}"/>
+                    <filter name="by_state" string="State" context="{'group_by':'state'}"/>
+                    <filter name="by_journal_id" string="Receipt journal" context="{'group_by':'journal_id'}"/>
+                    <filter name="by_allocation_method" string="Strategy" context="{'group_by':'allocation_method'}"/>
+                    <filter name="by_executed_at" string="Execution date" context="{'group_by':'executed_at'}"/>
+                    <filter name="by_company_id" string="Company" context="{'group_by':'company_id'}"/>
+                </group>
             </search>
         </field>
     </record>

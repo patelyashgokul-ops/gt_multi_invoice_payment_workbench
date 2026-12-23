@@ -1,0 +1,54 @@
+<odoo>
+    <record id="print_summary" model="ir.actions.report">
+        <field name="name">Payment Allocation Summary</field>
+        <field name="model">gt.payment.allocation</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">gt_multi_invoice_payment_workbench.summary</field>
+    </record>
+    <template id="summary">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="o">
+                <t t-call="web.external_layout">
+                    <div class="page">
+                        <h2>Payment Allocation Summary · <span t-field="o.name"/></h2>
+                        <h4 t-if="not o.execution_key">DRAFT ALLOCATION PREVIEW — NOT EXECUTED</h4>
+                        <h4 t-else="">Historical settlement · <span t-field="o.executed_at"/></h4>
+                        <p style="overflow-wrap:anywhere">
+                            <strong t-field="o.customer_label"/> · <span t-field="o.receipt_label"/> ·
+                            <span t-field="o.receipt_date"/> · <span t-field="o.allocation_method"/>
+                        </p>
+                        <table class="table table-sm">
+                            <tr><td>Available before</td><td>Cash</td><td>Discount</td><td>Settlement</td><td>Credit left</td><td>Selected outstanding after</td></tr>
+                            <tr>
+                                <td><span t-if="o.execution_key" t-field="o.available_amount_snapshot"/><span t-else="" t-field="o.available_cash"/></td>
+                                <td t-field="o.summary_cash"/><td t-field="o.summary_discount"/>
+                                <td t-field="o.summary_total"/><td t-field="o.summary_credit"/>
+                                <td><span t-if="o.execution_key" t-field="o.selected_after"/><span t-else="" t-field="o.remaining_invoice_balance"/></td>
+                            </tr>
+                        </table>
+                        <table class="table table-sm text-end" style="font-size:12px;table-layout:fixed;word-wrap:break-word">
+                            <thead style="display:table-header-group">
+                                <tr><th class="text-start">Invoice</th><th>Date</th><th>Before</th><th>Cash</th><th>Discount</th><th>Settlement</th><th>After</th></tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="o.line_ids.filtered('selected')" t-as="line" style="page-break-inside:avoid">
+                                    <td class="text-start"><span t-if="o.execution_key" t-field="line.history_reference"/><span t-else="" t-field="line.invoice_id"/></td>
+                                    <td><span t-if="o.execution_key" t-field="line.history_date"/><span t-else="" t-field="line.invoice_date"/></td>
+                                    <td><span t-if="o.execution_key" t-field="line.history_before"/><span t-else="" t-field="line.outstanding_before"/></td>
+                                    <td t-field="line.cash_allocation_amount"/><td t-field="line.discount_amount"/><td t-field="line.settlement_amount"/>
+                                    <td><span t-if="o.execution_key" t-field="line.outstanding_after_execution"/><span t-else="" t-field="line.remaining_after"/></td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <p>Prepared by <span t-field="o.prepared_by"/></p>
+                        <p t-if="o.execution_key">
+                            Executed by <span t-field="o.executed_by"/> · <span t-field="o.execution_key"/><br/>
+                            Original matches checked <span t-out="verification" t-options="{'widget':'datetime'}"/> · <strong t-out="statuses[o.id]"/>
+                        </p>
+                        <p>Internal allocation summary only. This document is neither a tax invoice nor proof of bank clearance.</p>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>
