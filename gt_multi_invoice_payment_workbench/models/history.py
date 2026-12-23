@@ -8,7 +8,7 @@ STATUS = [('intact', 'Intact'), ('partial', 'Partially unreconciled'),
           ('review', 'Review required'), ('unavailable', 'Unavailable')]
 
 
-def open_native(records):
+def open_native(records, *, journal=False):
     if not records or set(records.search([('id', 'in', records.ids)]).ids) != set(records.ids):
         raise UserError(records.env._("The requested accounting records are unavailable."))
     records.check_access('read')
@@ -16,7 +16,9 @@ def open_native(records):
                   name=records.env._("Related accounting records"), context={'create': False})
     if len(records) == 1:
         return dict(action, views=[(False, 'form')], res_id=records.id)
-    return dict(action, views=[(False, 'list'), (False, 'form')], domain=[('id', 'in', records.ids)])
+    # Mixed payment and adjustment entries need the native journal list.
+    view = records.env.ref('account.view_move_tree').id if journal else False
+    return dict(action, views=[(view, 'list'), (False, 'form')], domain=[('id', 'in', records.ids)])
 
 
 class History(models.Model):
@@ -153,7 +155,7 @@ class History(models.Model):
         self._documents()
         if not self.execution_key:
             raise UserError(_("Execute the allocation first."))
-        return open_native(self._related_moves())
+        return open_native(self._related_moves(), journal=True)
 
     def action_review_reversal(self):
         self.ensure_one()
@@ -163,7 +165,7 @@ class History(models.Model):
         moves = self._related_moves() | self.line_ids.invoice_id
         moves.check_access('write')
         self.env['account.partial.reconcile'].check_access('unlink')
-        return open_native(moves | moves.reversal_move_ids)
+        return open_native(moves | moves.reversal_move_ids, journal=True)
 
     def action_print_summary(self):
         self.ensure_one()

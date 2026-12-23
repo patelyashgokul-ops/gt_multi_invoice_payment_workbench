@@ -92,7 +92,10 @@ class TestHistory(WorkbenchCase):
         with self.assertRaises(AccessError):
             d.with_context(manager=True).action_review_reversal()
         manager = self.make_user('review', 'manager', 'account.group_account_manager')
-        self.assertEqual(d.with_user(manager).action_review_reversal()['res_model'], 'account.move')
+        action = d.with_user(manager).action_review_reversal()
+        self.assertEqual(action['res_model'], 'account.move')
+        self.assertEqual(action['views'][0], (self.env.ref('account.view_move_tree').id, 'list'))
+        self.assertEqual(set(action['domain'][0][2]), {d.payment_id.move_id.id, d.line_ids.invoice_id.id})
         with self.assertRaises(AccessError):
             d.with_user(self.make_user('limited', 'manager')).action_review_reversal()
         peer = self.make_user('peer')
