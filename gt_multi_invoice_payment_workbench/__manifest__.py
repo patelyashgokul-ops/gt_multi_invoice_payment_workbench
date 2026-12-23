@@ -9,6 +9,7 @@
     'price': 59.0,
     'currency': 'USD',
     'depends': ['account'],
-    'data': ['security/groups.xml', 'security/ir.access.csv', 'views/allocation.xml'],
+    'data': ['security/groups.xml', 'security/ir.access.csv', 'views/allocation.xml', 'views/summary.xml'],
+    'assets': {'web.assets_backend': ['gt_multi_invoice_payment_workbench/static/src/workbench.scss']},
     'installable': True,
 }

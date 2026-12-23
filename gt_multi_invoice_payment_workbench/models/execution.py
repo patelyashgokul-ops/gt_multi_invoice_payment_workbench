@@ -249,6 +249,7 @@ class Execution(models.Model):
         remaining = rnd(-items.browse(source['credit']).amount_residual)
         require(rnd(plan['available'] - cash) == remaining)
         return dict(receipt=self.payment_id.name, memo=self.payment_id.memo, caba=caba.ids,
+                    customer=self.partner_id.display_name, original=self.payment_id.amount,
                     cash=cash, discount=discount, settlement=rnd(cash + discount), remaining=remaining,
                     before=rnd(sum(r['open'] for r in plan['rows'] if r['selected'])),
                     after=rnd(sum(details[r['invoice']]['after'] for r in plan['rows'] if r['selected'])),
@@ -260,6 +261,7 @@ class Execution(models.Model):
             lines._record_after(amount)
         self._record_execution(dict(state='executed', execution_key=uuid4().hex, executed_by=self.env.uid,
                           executed_at=fields.Datetime.now(), evidence=result, actual_cash=result['cash'],
+                          checked_status='intact', checked_at=fields.Datetime.now(),
                           actual_discount=result['discount'], actual_settlement=result['settlement'],
                           receipt_after=result['remaining'], selected_after=result['after']))
 

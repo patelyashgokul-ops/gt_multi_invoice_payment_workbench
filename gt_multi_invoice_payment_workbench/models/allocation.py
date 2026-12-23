@@ -22,13 +22,17 @@ class Allocation(models.Model):
     _check_company_auto = True
     _order = 'id desc'
 
-    name = fields.Char(related='payment_id.name', compute_sudo=False)
+    name = fields.Char(compute='_reference', store=True, index=True)
+
+    def _reference(self):
+        for rec in self:
+            rec.name = f'PA-{rec.id:06d}' if rec.id else self.env._("New allocation")
     company_id = fields.Many2one('res.company', required=True, index=True, default=lambda s: s.env.company)
     partner_id = fields.Many2one('res.partner', required=True, check_company=True, ondelete='restrict')
     currency_id = fields.Many2one(related='company_id.currency_id', compute_sudo=False)
     payment_id = fields.Many2one('account.payment', required=True, index=True, check_company=True, ondelete='restrict')
     payment_date = fields.Date(related='payment_id.date', compute_sudo=False)
-    journal_id = fields.Many2one(related='payment_id.journal_id', compute_sudo=False)
+    journal_id = fields.Many2one(related='payment_id.journal_id', store=True, compute_sudo=False)
     payment_reference = fields.Char(related='payment_id.memo', compute_sudo=False)
     allocation_method = fields.Selection([
         ('manual', 'Manual'), ('oldest_due_first', 'Oldest due first'),
@@ -212,10 +216,13 @@ class Allocation(models.Model):
     def _validated_plan(self):
         self.ensure_one()
         self._guard(('draft', 'ready'))
-        data = self._calculate()
+        try:
+            data = self._calculate()
+        except ValidationError as exc:
+            raise ValidationError(_("Return to draft and refresh outstanding balances. %s", str(exc))) from exc
         if (not data['steps'] or data != self.plan or fingerprint(data) != self.fingerprint
                 or self.currency_id.compare_amounts(data['remaining'], self.unallocated_cash_amount)):
-            raise ValidationError(_("Missing or stale plan. Refresh manual amounts or run Auto Allocate."))
+            raise ValidationError(_("Missing or stale plan. Return to draft, refresh outstanding balances, check manual amounts or run Auto Allocate, then prepare again."))
         rows = {r['invoice']: r for r in data['rows']}
         for line in self.line_ids:
             row = rows[line.invoice_id.id]
@@ -243,6 +250,7 @@ class Allocation(models.Model):
                 raise ValidationError(_("Select a posted receipt with an outstanding account journal entry."))
             vals.setdefault('partner_id', payment.commercial_partner_id.id)
             vals.update(state='draft', prepared_by=self.env.uid, prepared_at=fields.Datetime.now(),
+                        checked_status=False, checked_at=False, observations=False,
                         evidence=False, actual_cash=0, actual_discount=0, actual_settlement=0,
                         receipt_after=0, selected_after=0, executed_by=False, executed_at=False, execution_key=False, available_amount_snapshot=0,
                         plan=False, fingerprint=False, warning=False, reviewed_by=False, reviewed_at=False)
