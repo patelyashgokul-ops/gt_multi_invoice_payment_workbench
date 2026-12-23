@@ -298,6 +298,7 @@ class AllocationLine(models.Model):
     deadline = fields.Date(compute='_preview')
     opportunity = fields.Monetary(compute='_preview')
     required_cash = fields.Monetary(compute='_preview')
+    discount_note = fields.Char(compute='_preview')
     original_total = fields.Monetary(related='invoice_id.amount_total', compute_sudo=False)
     customer_id = fields.Many2one(related='invoice_id.commercial_partner_id', compute_sudo=False)
     status = fields.Selection([('excluded', 'Not Selected'), ('open', 'Unallocated'),
@@ -320,6 +321,20 @@ class AllocationLine(models.Model):
                 line.deadline = row and row['deadline'] or False
                 line.opportunity = row and row['offer'] or 0
                 line.required_cash = row and row['required'] or 0
+                line.discount_note = False
+                if row and row['deadline']:
+                    if parent.warning:
+                        line.discount_note = _("Refresh and prepare again.")
+                    elif row['deadline'] < source['payment_date']:
+                        line.discount_note = _("Receipt date is after the deadline.")
+                    elif not row['offer']:
+                        line.discount_note = _("No longer eligible. Check prior settlements.")
+                    elif line.discount_amount:
+                        line.discount_note = _("Proposed until execution.")
+                    elif source['available'] < row['required']:
+                        line.discount_note = _("Insufficient receipt credit.")
+                    else:
+                        line.discount_note = _("Use Discount First or enter the required cash.")
                 old = previous.get(line.invoice_id.id)
                 if not row or line.remaining_after < 0:
                     line.status = 'invalid'

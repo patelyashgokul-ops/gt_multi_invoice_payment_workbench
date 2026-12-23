@@ -21,8 +21,8 @@
                             <tr><td>Available before</td><td>Cash</td><td>Discount</td><td>Settlement</td><td>Credit left</td><td>Selected outstanding after</td></tr>
                             <tr>
                                 <td><span t-if="o.execution_key" t-field="o.available_amount_snapshot"/><span t-else="" t-field="o.available_cash"/></td>
-                                <td t-field="o.summary_cash"/><td t-field="o.summary_discount"/>
-                                <td t-field="o.summary_total"/><td t-field="o.summary_credit"/>
+                                <td><span t-field="o.summary_cash"/></td><td><span t-field="o.summary_discount"/></td>
+                                <td><span t-field="o.summary_total"/></td><td><span t-field="o.summary_credit"/></td>
                                 <td><span t-if="o.execution_key" t-field="o.selected_after"/><span t-else="" t-field="o.remaining_invoice_balance"/></td>
                             </tr>
                         </table>
@@ -35,7 +35,7 @@
                                     <td class="text-start"><span t-if="o.execution_key" t-field="line.history_reference"/><span t-else="" t-field="line.invoice_id"/></td>
                                     <td><span t-if="o.execution_key" t-field="line.history_date"/><span t-else="" t-field="line.invoice_date"/></td>
                                     <td><span t-if="o.execution_key" t-field="line.history_before"/><span t-else="" t-field="line.outstanding_before"/></td>
-                                    <td t-field="line.cash_allocation_amount"/><td t-field="line.discount_amount"/><td t-field="line.settlement_amount"/>
+                                    <td><span t-field="line.cash_allocation_amount"/></td><td><span t-field="line.discount_amount"/></td><td><span t-field="line.settlement_amount"/></td>
                                     <td><span t-if="o.execution_key" t-field="line.outstanding_after_execution"/><span t-else="" t-field="line.remaining_after"/></td>
                                 </tr>
                             </tbody>
@@ -52,3 +52,4 @@
         </t>
     </template>
 </odoo>
+

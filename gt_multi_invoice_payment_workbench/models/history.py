@@ -32,7 +32,7 @@ class History(models.Model):
     settled_count = fields.Integer(compute='_facts')
     part_count = fields.Integer(compute='_facts')
     before_selected = fields.Monetary(compute='_facts')
-    payment_state = fields.Selection(related='payment_id.state', compute_sudo=False)
+    payment_state = fields.Selection(related='payment_id.state', string='Current payment state', compute_sudo=False)
     summary_cash = fields.Monetary(compute='_summary')
     summary_discount = fields.Monetary(compute='_summary')
     summary_total = fields.Monetary(compute='_summary')

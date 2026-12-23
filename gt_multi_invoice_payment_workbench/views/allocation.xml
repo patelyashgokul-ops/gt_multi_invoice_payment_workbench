@@ -63,8 +63,8 @@
                         <group string="Allocation">
                             <field name="allocation_method" string="Strategy" readonly="state != 'draft'"/>
                             <field name="selected_count" string="Selected invoices"/>
-                            <field name="prepared_by"/>
-                            <field name="prepared_at"/>
+                            <field name="prepared_by" invisible="not id" required="0"/>
+                            <field name="prepared_at" invisible="not id" required="0"/>
                             <field name="reviewed_by" invisible="not reviewed_by"/>
                             <field name="reviewed_at" invisible="not reviewed_at"/>
                             <field name="execution_key" invisible="not execution_key"/>
@@ -144,6 +144,7 @@
                             <field name="deadline" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>
                             <field name="opportunity" string="Eligible" optional="show" column_invisible="parent.state in ('executed','reversed')"/>
                             <field name="required_cash" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>
+                            <field name="discount_note" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>
                             <field name="cash_allocation_amount" string="Cash" readonly="parent.allocation_method != 'manual' or not selected"/>
                             <field name="discount_amount" string="Discount"/>
                             <field name="settlement_amount" string="Settlement"/>
