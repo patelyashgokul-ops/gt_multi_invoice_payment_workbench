@@ -280,6 +280,12 @@ class TestExecution(WorkbenchCase):
             self.assertEqual(d.currency_id, currency)
             self.assertEqual(inv.amount_residual, currency.round(1000-cash))
             self.assertEqual(d.receipt_after, currency.round(500-cash))
+            summary = d.env['ir.actions.report']._render_qweb_html(
+                'gt_multi_invoice_payment_workbench.summary', d.ids)[0].decode()
+            self.assertIn(code, summary)
+            self.assertIn(str(cash), summary)
+            if increment == 1:
+                self.assertNotIn('333.00', summary)
 
     def test_protection(self):
         inv = self.invoice()
