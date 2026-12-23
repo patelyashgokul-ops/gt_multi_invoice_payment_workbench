@@ -50,12 +50,15 @@ class History(models.Model):
         for rec in self:
             rec.can_review = manager and rec.state in ('executed', 'reversed')
 
-    @api.depends('plan', 'available_cash', 'state', 'line_ids.outstanding_before')
+    @api.depends('plan', 'available_cash', 'state', 'warning', 'line_ids.outstanding_before')
     def _stale(self):
         for rec in self:
+            if rec.state not in ('draft', 'ready'):
+                rec.stale = False
+                continue
             plan = rec.plan or {}
             balances = {r['invoice']: r['open'] for r in plan.get('rows', [])}
-            rec.stale = bool(plan and rec.state in ('draft', 'ready') and (
+            rec.stale = bool(rec.warning or plan and (
                 plan['available'] != rec.available_cash or any(
                     balances.get(l.invoice_id.id) != l.outstanding_before for l in rec.line_ids)))
 
@@ -72,11 +75,16 @@ class History(models.Model):
             rec.receipt_label = data.get('receipt') or rec.payment_id.name
             rec.receipt_date = rec.plan['source']['payment_date'] if data else rec.payment_date
 
-    @api.depends('state', 'allocated_cash_total', 'eligible_discount_total', 'unallocated_cash_amount')
+    @api.depends('state', 'plan', 'allocated_cash_total', 'eligible_discount_total', 'unallocated_cash_amount')
     def _summary(self):
         for rec in self:
             if rec.execution_key:
                 values = rec.actual_cash, rec.actual_discount, rec.actual_settlement, rec.receipt_after
+            elif rec.plan:
+                # Keep every list amount on the same basis when a live balance changes.
+                cash = rec.currency_id.round(rec.plan['available'] - rec.plan['remaining'])
+                discount = rec.currency_id.round(sum(r['discount'] for r in rec.plan['rows']))
+                values = cash, discount, rec.currency_id.round(cash + discount), rec.plan['remaining']
             else:
                 values = (rec.allocated_cash_total, rec.eligible_discount_total,
                           rec.allocated_settlement_total, rec.unallocated_cash_amount)
@@ -169,10 +177,15 @@ class History(models.Model):
 
     def action_print_summary(self):
         self.ensure_one()
-        self._documents()
-        if self.state == 'cancelled':
-            raise UserError(_("Cancelled plans have no allocation summary."))
+        self._check_printable()
         return self.env.ref(MODULE + '.print_summary').report_action(self, config=False)
+
+    def _check_printable(self):
+        self._documents()
+        if not self or self != self.exists() or 'cancelled' in self.mapped('state'):
+            raise AccessError(_("Allocation unavailable for printing."))
+        if any(self.mapped('stale')):
+            raise UserError(_("Refresh outstanding balances and recalculate before printing a preview."))
 
 
 class HistoryLine(models.Model):
@@ -214,9 +227,7 @@ class Summary(models.AbstractModel):
     @api.model
     def _get_report_values(self, docids, data=None):
         docs = self.env['gt.payment.allocation'].browse(docids)
-        docs._documents()
-        if not docs or docs != docs.exists() or 'cancelled' in docs.mapped('state'):
-            raise AccessError(_("Allocation unavailable for printing."))
+        docs._check_printable()
         labels = dict(docs._fields['checked_status']._description_selection(self.env))
         return dict(docs=docs, doc_ids=docs.ids, doc_model=docs._name,
                     verification=fields.Datetime.now(),

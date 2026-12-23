@@ -3,7 +3,7 @@
         <field name="name">gt.payment.allocation.list</field>
         <field name="model">gt.payment.allocation</field>
         <field name="arch" type="xml">
-            <list delete="0" duplicate="0" default_order="id desc" limit="40">
+            <list delete="0" duplicate="0" default_order="id desc" limit="40" decoration-warning="stale">
                 <field name="name" string="Allocation"/>
                 <field name="partner_id" string="Customer"/>
                 <field name="payment_id" string="Receipt"/>
@@ -14,7 +14,8 @@
                 <field name="summary_cash" string="Cash" help="Proposed until execution, then actual cash."/>
                 <field name="summary_discount" string="Discount" optional="show"/>
                 <field name="summary_total" string="Settlement" optional="show"/>
-                <field name="summary_credit" string="Credit left"/>
+                <field name="summary_credit" string="Credit left" help="Planned credit until execution, then the verified credit immediately after execution."/>
+                <field name="stale" string="Stale" help="Open the allocation to refresh changed balances."/>
                 <field name="checked_status" string="Last verified" decoration-warning="checked_status and checked_status != 'intact'"/>
                 <field name="checked_at" optional="hide"/>
                 <field name="executed_at" optional="hide"/>
@@ -88,8 +89,9 @@
                             Balances or terms changed. Return to draft, refresh outstanding balances and check manual amounts or run Auto Allocate. Prepare again.
                             <field name="warning"/>
                             <div>Receipt at last calculation <field name="available_amount_snapshot"/></div>
+                            <div>Current eligible credit <field name="available_cash"/></div>
                         </div>
-                        <div class="gt_totals">
+                        <div class="gt_totals" invisible="stale">
                             <div>Available receipt<field name="available_cash" widget="monetary"/></div>
                             <div>Selected outstanding<field name="selected_outstanding" widget="monetary"/></div>
                             <div>Proposed cash<field name="allocated_cash_total" widget="monetary"/></div>
@@ -151,7 +153,7 @@
                             <field name="discount_amount" string="Discount"/>
                             <field name="settlement_amount" string="Settlement"/>
                             <field name="outstanding_after_execution" string="After" column_invisible="not parent.execution_key"/>
-                            <field name="remaining_after" column_invisible="parent.state in ('executed','reversed')" string="Expected left"/>
+                            <field name="remaining_after" column_invisible="parent.stale or parent.state in ('executed','reversed')" string="Expected left"/>
                             <field name="status" column_invisible="parent.state in ('executed','reversed')" widget="badge" decoration-danger="status in ('invalid','stale')"/>
                             <field name="match_details" string="Original matches" column_invisible="not parent.execution_key"/>
                         </list>

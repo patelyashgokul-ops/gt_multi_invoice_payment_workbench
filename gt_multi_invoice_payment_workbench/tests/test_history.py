@@ -62,6 +62,16 @@ class TestHistory(WorkbenchCase):
         self.assertIn('Receipt reversed', self.render(d))
         self.assertEqual(d.actual_cash, 1000)
 
+    def test_stale_preview(self):
+        pay = self.init_payment(1000, post=True)
+        d = self.ready(pay, (self.invoice(), 900))
+        (self.ar(pay.move_id) + self.ar(self.invoice(700))).reconcile()
+        self.assertTrue(d.stale)
+        self.assertEqual((d.summary_credit, d.available_cash), (100, 300))
+        for call in (d.action_print_summary, lambda: self.render(d)):
+            with self.assertRaisesRegex(UserError, "Refresh"):
+                call()
+
     def test_posted_reversal(self):
         pay = self.init_payment(1000, post=True)
         d = self.ready(pay, (self.invoice(), 1000))
