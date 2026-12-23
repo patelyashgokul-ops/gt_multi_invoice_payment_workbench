@@ -1,0 +1,24 @@
+.gt_workbench {
+    .gt_totals {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+        gap: .6rem;
+        margin: 1rem 0;
+        > div {
+            padding: .8rem;
+            border: 1px solid var(--border-color, #adb5bd);
+            border-radius: .45rem;
+            font-weight: 500;
+            .o_field_widget {
+                display: block;
+                font-size: 1.2rem;
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
+                overflow-wrap: anywhere;
+                margin-bottom: 0;
+            }
+        }
+    }
+    .o_field_x2many_list { max-width: 100%; }
+    button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+}
