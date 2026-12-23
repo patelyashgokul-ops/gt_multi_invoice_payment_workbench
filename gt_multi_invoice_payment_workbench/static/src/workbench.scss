@@ -20,5 +20,10 @@
         }
     }
     .o_field_x2many_list { max-width: 100%; }
+    td[name="history_reference"], td[name="match_details"] {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        min-width: 9rem;
+    }
     button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 }

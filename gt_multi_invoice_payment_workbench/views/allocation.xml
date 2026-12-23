@@ -134,11 +134,12 @@
                             <field name="currency_id" column_invisible="True"/>
                             <field name="selected"/>
                             <field name="priority_sequence" column_invisible="parent.allocation_method != 'custom_priority'" string="Priority"/>
-                            <field name="invoice_id" options="{'no_create': True}" readonly="id"
+                            <field name="invoice_id" options="{'no_create': True}" readonly="id" column_invisible="parent.state in ('executed','reversed')"
                                 domain="[('company_id','=',parent.company_id),('commercial_partner_id','=',parent.partner_id),('currency_id','=',parent.currency_id),('move_type','=','out_invoice'),('state','=','posted'),('amount_residual','&gt;',0)]"/>
                             <field name="invoice_date" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>
                             <field name="due_date" column_invisible="parent.state in ('executed','reversed')"/>
-                            <field name="history_reference" string="Original invoice" column_invisible="not parent.execution_key"/>
+                            <field name="history_reference" string="Invoice" column_invisible="not parent.execution_key"/>
+                            <button name="action_invoice" type="object" icon="fa-external-link" title="Open original invoice" column_invisible="not parent.execution_key"/>
                             <field name="history_date" string="Invoice date" optional="hide" column_invisible="not parent.execution_key"/>
                             <field name="history_before" string="Before" column_invisible="not parent.execution_key"/>
                             <field name="outstanding_before" string="Live balance"/>

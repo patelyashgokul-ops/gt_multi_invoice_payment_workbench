@@ -24,6 +24,7 @@ class TestHistory(WorkbenchCase):
         original = d.evidence
         self.assertEqual((d.checked_status, d.settled_count, d.part_count), ('intact', 2, 1))
         self.assertEqual(d.action_receipt()['res_id'], d.payment_id.id)
+        self.assertEqual(d.line_ids[0].action_invoice()['res_id'], d.line_ids[0].invoice_id.id)
         self.assertEqual(set(d.action_invoices()['domain'][0][2]), {a.id, b.id, c.id})
         self.assertEqual(d.action_entries()['res_id'], d.payment_id.move_id.id)
         self.assertIn(d.execution_key, self.render(d))
@@ -60,6 +61,17 @@ class TestHistory(WorkbenchCase):
         self.assertEqual(d.checked_status, 'receipt')
         self.assertIn('Receipt reversed', self.render(d))
         self.assertEqual(d.actual_cash, 1000)
+
+    def test_posted_reversal(self):
+        pay = self.init_payment(1000, post=True)
+        d = self.ready(pay, (self.invoice(), 1000))
+        d.action_execute_allocation()
+        reverse = pay.move_id._reverse_moves(cancel=True)
+        self.assertEqual(reverse.state, 'posted')
+        d.action_refresh_status()
+        self.assertEqual(d.checked_status, 'receipt')
+        self.assertIn(str(reverse.id), d.observations)
+        self.assertEqual(d.summary_cash, 1000)
 
     def test_discount_review(self):
         inv, pay = self.discount_fixture('2019-01-11')

@@ -10,7 +10,7 @@ STATUS = [('intact', 'Intact'), ('partial', 'Partially unreconciled'),
 
 def open_native(records):
     if not records or set(records.search([('id', 'in', records.ids)]).ids) != set(records.ids):
-        raise UserError(_("The requested accounting records are unavailable."))
+        raise UserError(records.env._("The requested accounting records are unavailable."))
     records.check_access('read')
     action = dict(type='ir.actions.act_window', res_model=records._name,
                   name=records.env._("Related accounting records"), context={'create': False})
@@ -180,6 +180,12 @@ class HistoryLine(models.Model):
     history_date = fields.Date(compute='_history')
     history_before = fields.Monetary(compute='_history')
     match_details = fields.Text(compute='_history')
+
+    def action_invoice(self):
+        self.ensure_one()
+        self.check_access('read')
+        self.allocation_id._documents()
+        return open_native(self.invoice_id)
 
     @api.depends('allocation_id.evidence', 'invoice_id')
     def _history(self):
