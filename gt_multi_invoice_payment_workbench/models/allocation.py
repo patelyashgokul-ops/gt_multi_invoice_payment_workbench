@@ -22,8 +22,9 @@ class Allocation(models.Model):
     _check_company_auto = True
     _order = 'id desc'
 
-    name = fields.Char(compute='_reference', store=True, index=True)
+    name = fields.Char(compute='_reference', store=True, index=True, copy=False)
 
+    @api.depends('payment_id')
     def _reference(self):
         for rec in self:
             rec.name = f'PA-{rec.id:06d}' if rec.id else self.env._("New allocation")
@@ -249,12 +250,13 @@ class Allocation(models.Model):
             if not payment.move_id:
                 raise ValidationError(_("Select a posted receipt with an outstanding account journal entry."))
             vals.setdefault('partner_id', payment.commercial_partner_id.id)
-            vals.update(state='draft', prepared_by=self.env.uid, prepared_at=fields.Datetime.now(),
+            vals.update(name=False, state='draft', prepared_by=self.env.uid, prepared_at=fields.Datetime.now(),
                         checked_status=False, checked_at=False, observations=False,
                         evidence=False, actual_cash=0, actual_discount=0, actual_settlement=0,
                         receipt_after=0, selected_after=0, executed_by=False, executed_at=False, execution_key=False, available_amount_snapshot=0,
                         plan=False, fingerprint=False, warning=False, reviewed_by=False, reviewed_at=False)
         records = super().create(vals_list)
+        self.env.add_to_compute(self._fields['name'], records)
         records._changed()
         return records
 
