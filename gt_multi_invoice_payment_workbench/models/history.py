@@ -38,6 +38,15 @@ class History(models.Model):
     summary_total = fields.Monetary(compute='_summary')
     summary_credit = fields.Monetary(compute='_summary')
     stale = fields.Boolean(compute='_stale')
+    can_review = fields.Boolean(compute='_review_access')
+
+    @api.depends('state')
+    @api.depends_context('uid')
+    def _review_access(self):
+        manager = (self.env.user.has_group(MODULE + '.group_manager')
+                   and self.env.user.has_group('account.group_account_manager'))
+        for rec in self:
+            rec.can_review = manager and rec.state in ('executed', 'reversed')
 
     @api.depends('plan', 'available_cash', 'state', 'line_ids.outstanding_before')
     def _stale(self):
@@ -125,7 +134,7 @@ class History(models.Model):
             event = _("Checked %(time)s UTC by %(user)s · %(state)s · Missing matches %(ids)s · Posted reversals %(moves)s",
                       time=now, user=self.env.user.display_name,
                       state=dict(self._fields['checked_status']._description_selection(self.env))[status],
-                      ids=missing, moves=result['reversals'])
+                      ids=missing or '—', moves=result['reversals'] or '—')
             values['observations'] = '\n'.join(filter(None, [self.observations, event]))
         return self._record_execution(values)
 
@@ -148,12 +157,9 @@ class History(models.Model):
 
     def action_review_reversal(self):
         self.ensure_one()
-        if not (self.env.user.has_group(MODULE + '.group_manager')
-                and self.env.user.has_group('account.group_account_manager')):
-            raise AccessError(_("Workbench and accounting manager permissions are required."))
         self._documents()
-        if not self.execution_key:
-            raise UserError(_("Only executed allocations can be reviewed."))
+        if not self.can_review:
+            raise AccessError(_("Workbench and accounting manager permissions are required."))
         moves = self._related_moves() | self.line_ids.invoice_id
         moves.check_access('write')
         self.env['account.partial.reconcile'].check_access('unlink')

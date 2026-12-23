@@ -41,7 +41,8 @@
                     <button name="action_cancel" string="Cancel allocation" type="object"
                             confirm="Cancel this allocation permanently?" invisible="not id or state not in ('draft','ready')"/>
                     <button name="action_refresh_status" type="object" string="Refresh Status" invisible="not execution_key" class="btn-primary"/>
-                    <button name="action_review_reversal" type="object" string="Review Reversal" invisible="not execution_key" groups="gt_multi_invoice_payment_workbench.group_manager" confirm="Inspect original matches and amounts on this form before continuing to native entries. Check adjustment and tax effects. Only reverse intended relationships using authorized native controls."/>
+                    <field name="can_review" invisible="1"/>
+                    <button name="action_review_reversal" type="object" string="Review Reversal" invisible="not can_review" groups="gt_multi_invoice_payment_workbench.group_manager" confirm="Inspect original matches and amounts on this form before continuing to native entries. Check adjustment and tax effects. Only reverse intended relationships using authorized native controls."/>
                     <button name="action_print_summary" type="object" string="Print Summary" invisible="not id or state == 'cancelled'"/>
                     <field name="state" widget="statusbar" statusbar_visible="draft,ready,executed,cancelled"/>
                 </header>
@@ -140,7 +141,7 @@
                             <field name="history_reference" string="Original invoice" column_invisible="not parent.execution_key"/>
                             <field name="history_date" string="Invoice date" optional="hide" column_invisible="not parent.execution_key"/>
                             <field name="history_before" string="Before" column_invisible="not parent.execution_key"/>
-                            <field name="outstanding_before" string="Live outstanding"/>
+                            <field name="outstanding_before" string="Live balance"/>
                             <field name="deadline" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>
                             <field name="opportunity" string="Eligible" optional="show" column_invisible="parent.state in ('executed','reversed')"/>
                             <field name="required_cash" optional="hide" column_invisible="parent.state in ('executed','reversed')"/>

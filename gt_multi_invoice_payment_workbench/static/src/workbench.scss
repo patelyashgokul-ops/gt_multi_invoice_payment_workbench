@@ -1,7 +1,7 @@
 .gt_workbench {
     .gt_totals {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
         gap: .6rem;
         margin: 1rem 0;
         > div {
