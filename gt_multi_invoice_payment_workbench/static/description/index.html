@@ -1,0 +1,66 @@
+<div class="container px-0" style="font-family:Arial,Helvetica,sans-serif;color:#213654;font-size:17px;line-height:1.6;overflow-wrap:anywhere">
+<section class="p-4 p-md-5" style="background-color:#10264a;color:white;border-radius:16px">
+<img src="icon.png" width="76" alt="Receipt distributed across invoices">
+<strong style="color:#ffab65;font-size:14px;letter-spacing:2px">GOLOK TECHNOLOGY</strong>
+<h1 style="color:white;font-size:clamp(30px,5vw,54px);font-weight:700;margin:24px 0 12px">Multi-Invoice Payment Workbench</h1>
+<h2 style="color:#ffab65;font-size:26px">One Receipt. Multiple Invoices. Complete Control.</h2>
+<p style="color:#e2ebff;font-size:20px;margin-bottom:28px">Allocate customer payments accurately, prioritize outstanding invoices, and retain a clear record of every settlement.</p>
+<img class="img-fluid w-100" width="100%" src="allocation.png" alt="Oldest due first allocation for ABC Distributors" style="border:1px solid #dbe4f2;border-radius:10px">
+</section>
+<section class="p-4 p-md-5">
+<h2>When one payment covers ten invoices</h2>
+<p>ABC Distributors owes $10,000 across ten invoices. A single $9,500 receipt arrives. Which invoice stays open? Review the proposed split on one screen before reconciling the receipt.</p>
+<div class="row">
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">$9,500 received</h3><p>Select the existing bank receipt. The workbench uses only its available credit.</p></div></div>
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">9 invoices settled</h3><p>Oldest due first applies $1,000 to each of the first nine invoices.</p></div></div>
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">$500 still due</h3><p>The tenth invoice receives $500. The receipt is fully applied and the invoice remains open for $500.</p></div></div>
+</div>
+<img class="img-fluid w-100" width="100%" src="execution.png" alt="Execution summary with nine settled invoices and one partial settlement" style="border:1px solid #dbe4f2;border-radius:10px">
+</section>
+<section class="p-4 p-md-5" style="background-color:#eff5ff">
+<h2>Choose how the receipt is split</h2>
+<p>Follow the customer’s instructions or let due dates guide the payment. Check the available credit, proposed cash, discount and balances together.</p>
+<div class="row">
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">Oldest due first</h3><p>Pay the earliest open installments across selected invoices.</p></div></div>
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">Newest invoice first</h3><p>Start with the most recently dated invoices.</p></div></div>
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">Custom priority</h3><p>Enter a sequence. Lower numbers receive cash first.</p></div></div>
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">Discount first</h3><p>Consider eligible offers by deadline, then use remaining cash in due-date order.</p></div></div>
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">Manual</h3><p>Enter the exact cash amount for each invoice.</p></div></div>
+<div class="col-md-4 mb-3"><div class="h-100 p-4" style="background-color:#ffffff;border:1px solid #dbe4f2;border-radius:12px"><h3 style="font-size:21px;color:#245be6">Unused credit</h3><p>Apply $10,000 from a $12,000 receipt and keep $2,000 available on that same receipt.</p></div></div>
+</div>
+</section>
+<section class="p-4 p-md-5">
+<h2>Apply exactly $500 to each invoice</h2>
+<p>Brook Studio specifies an equal split. Enter $500 on each of three $1,000 invoices. Review all three remaining balances before confirming the $1,500 allocation.</p>
+<img class="img-fluid w-100" width="100%" src="manual.png" alt="Three manual cash allocations of $500 each" style="border:1px solid #dbe4f2;border-radius:10px">
+<h2 class="mt-5">Check an early payment discount</h2>
+<p>For this eligible $1,000 invoice, $980 in cash plus a $20 discount settles the balance. Odoo calculates the adjustment using the payment term. Eligibility depends on the receipt date, open balance, available cash and accounting setup.</p>
+<img class="img-fluid w-100" width="100%" src="discount.png" alt="Discount first preview of $980 cash and a $20 adjustment" style="border:1px solid #dbe4f2;border-radius:10px">
+</section>
+<section class="p-4 p-md-5" style="background-color:#f3f6fa">
+<h2>From receipt to reconciliation</h2>
+<ol><li>Select an existing customer receipt.</li><li>Load outstanding invoices and exclude any outside the remittance.</li><li>Choose a strategy and allocate cash.</li><li>Review the totals and prepare the allocation.</li><li>Confirm execution to reconcile in Odoo.</li><li>Review the execution record, open invoices and remaining receipt credit.</li></ol>
+<p>Preparation leaves accounting unchanged. At execution, the workbench checks the balances again. If they changed, refresh and review the plan. The matches and history are saved together. Retrying a completed allocation returns its original reference.</p>
+</section>
+<section class="p-4 p-md-5">
+<h2>Trace the original matches</h2>
+<p>Search history by invoice or execution reference. Refresh the status after native accounting changes. Here one of Brook Studio’s original matches was removed. The recorded $1,500 settlement remains visible alongside the updated status.</p>
+<img class="img-fluid w-100" width="100%" src="review.png" alt="Partially unreconciled allocation showing the original settlement" style="border:1px solid #dbe4f2;border-radius:10px">
+<p class="mt-3">If all original matches are removed, the status changes again. Managers with the required accounting rights can open the related entries for review. Any reversal is handled in native accounting.</p>
+</section>
+<section class="p-4 p-md-5" style="background-color:#eff5ff">
+<div class="row align-items-center"><div class="col-md-5"><h2>Print the allocation summary</h2>
+<p>Keep an internal record of each invoice’s opening balance, settlement and remaining amount. Draft previews are clearly marked. Executed summaries include the execution reference and a current match check.</p></div>
+<div class="col-md-7"><img class="img-fluid w-100" width="100%" src="summary.png" alt="Printed allocation summary for ABC Distributors" style="border:1px solid #dbe4f2;border-radius:10px"></div></div>
+</section>
+<section class="p-4 p-md-5">
+<h2>Before you install</h2>
+<p>Designed for Odoo 20 Community with Invoicing. Use one company, commercial customer, company currency and reconcilable receivable account per allocation. Receipts require a posted manual inbound bank payment with an outstanding account and a two-item entry. Bank clearance is separate.</p>
+<p>Early discounts require a fully open invoice, one included discount term, configured loss account, no invoice cash rounding and standard percentage taxes if applicable. Ordinary proportional cash-basis tax requires a configured journal and transition account. Combined discount and cash-basis transactions, grouped cash-basis taxes, foreign currency, write-offs, vendor bills and credit note netting are outside this workflow.</p>
+</section>
+<section class="p-4 p-md-5" style="background-color:#10264a;color:#ffffff;border-radius:14px">
+<h2 style="color:white">Walk through a payment with Golok Technology</h2>
+<p>For support, email <a style="color:#bcd6ff" href="mailto:patelyash.gokul@gmail.com">patelyash.gokul@gmail.com</a>.</p>
+<a class="btn px-4 py-2" style="background-color:#ff9c46;color:#10264a;font-weight:bold;border-radius:6px" href="mailto:patelyash.gokul@gmail.com?subject=Schedule%20Demo%20-%20Multi-Invoice%20Payment%20Workbench&amp;body=Hello%20Golok%20Technology%2C%0D%0A%0D%0AI%20would%20like%20to%20schedule%20a%20demonstration%20of%20Multi-Invoice%20Payment%20Workbench.%0D%0APlease%20contact%20me%20with%20the%20available%20details.%0D%0A%0D%0AThank%20you.">Request Demo</a>
+</section>
+</div>
