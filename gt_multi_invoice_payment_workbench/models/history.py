@@ -184,7 +184,9 @@ class History(models.Model):
         self._documents()
         if not self or self != self.exists() or 'cancelled' in self.mapped('state'):
             raise AccessError(_("Allocation unavailable for printing."))
-        if any(self.mapped('stale')):
+        # Unchanged residuals can hide changes to terms or tax configuration.
+        if any(self.mapped('stale')) or any(
+                not r.execution_key and r.plan and r.plan != r._calculate() for r in self):
             raise UserError(_("Refresh outstanding balances and recalculate before printing a preview."))
 
 

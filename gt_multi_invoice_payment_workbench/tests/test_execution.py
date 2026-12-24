@@ -226,6 +226,35 @@ class TestExecution(WorkbenchCase):
                 d.action_execute_allocation()
             self.assertFalse(d.evidence)
 
+    def test_native_competing_credit(self):
+        payment = self.init_payment(9500, post=True)
+        invoice = self.invoice(10000)
+        d = self.ready(payment, (invoice, 9500))
+        self.invoice(2000).js_assign_outstanding_line(self.ar(payment.move_id).id)
+        before = self.baseline(d)
+        self.money(d.available_cash, 7500)
+        with self.assertRaisesRegex(ValidationError, "refresh"):
+            d.action_execute_allocation()
+        self.assertEqual(before, self.baseline(d))
+
+    def test_rollback_cash_basis(self):
+        inv = self.invoice(tax=self.tax(cash=True))
+        d = self.ready(self.init_payment(900, post=True), (inv, 550))
+        before = self.baseline(d)
+        partial = type(self.env['account.partial.reconcile'])
+        create_moves = partial._create_tax_cash_basis_moves
+
+        def interrupt(records):
+            create_moves(records)
+            self.assertTrue(inv.tax_cash_basis_created_move_ids)
+            raise ValidationError('forced tax failure')
+
+        with patch.object(partial, '_create_tax_cash_basis_moves', interrupt):
+            with self.assertRaisesRegex(ValidationError, 'forced tax failure'):
+                d.action_execute_allocation()
+        self.assertEqual(before, self.baseline(d))
+        self.assertFalse(inv.tax_cash_basis_created_move_ids)
+
     def test_permissions(self):
         d = self.draft()
         line = self.add(d, self.invoice(), 100)

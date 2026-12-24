@@ -72,6 +72,13 @@ class TestHistory(WorkbenchCase):
             with self.assertRaisesRegex(UserError, "Refresh"):
                 call()
 
+    def test_stale_discount_preview(self):
+        inv, pay = self.discount_fixture('2019-01-11')
+        d = self.ready(pay, (inv, 1078))
+        inv.invoice_payment_term_id.discount_days = 5
+        with self.assertRaisesRegex(UserError, "Refresh"):
+            self.render(d)
+
     def test_posted_reversal(self):
         pay = self.init_payment(1000, post=True)
         d = self.ready(pay, (self.invoice(), 1000))

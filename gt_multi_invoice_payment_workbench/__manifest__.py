@@ -4,7 +4,9 @@
     'author': 'Golok Technology',
     'support': 'patelyash.gokul@gmail.com',
     'category': 'Accounting',
-    'summary': 'Prepare customer invoice allocations against existing bank receipts',
+    'summary': 'Allocate one customer receipt across invoices and track native reconciliations',
+    'description': 'Review installment balances, allocate exact amounts or use automatic ordering, '
+                   'then reconcile existing company-currency receipts and print settlement history.',
     'license': 'OPL-1',
     'price': 59.0,
     'currency': 'USD',
