@@ -1,4 +1,0 @@
-__pycache__/
-.test/runtime/
-.test/database.txt
-.test/*.log
