@@ -11,7 +11,7 @@
     'license': 'OPL-1',
     'price': 59.0,
     'currency': 'USD',
-    'images': ['static/description/banner.png'],
+    'images': ['static/description/banner.gif'],
     'depends': ['account'],
     'data': ['security/groups.xml', 'security/ir.access.csv', 'views/allocation.xml', 'views/summary.xml'],
     'assets': {'web.assets_backend': ['gt_multi_invoice_payment_workbench/static/src/workbench.scss']},
